@@ -1,0 +1,14 @@
+# 训练产物：checkpoint、日志、图片（173M，可重新训练生成）
+qwen_SFT/output/
+
+# 第三方框架源码（未改动就不入库，用 pip install ms-swift==版本号 记录依赖）
+ms-swift-main/
+
+# Python 产物
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# 全量数据集（可用 prepare_data.py 重新生成）
+qwen_SFT/data/mer2025_*.jsonl
+qwen_SFT/data/audio/
