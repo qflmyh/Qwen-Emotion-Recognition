@@ -1,5 +1,9 @@
 # 训练产物：checkpoint、日志、图片（173M，可重新训练生成）
 qwen_SFT/output/
+qwen_SFT/grpo_output/
+qwen_SFT/grpo_output*.log
+qwen_SFT/mer_unibench_eval*.log
+qwen_SFT/mer_unibench_eval/
 
 # 第三方框架源码（未改动就不入库，用 pip install ms-swift==版本号 记录依赖）
 ms-swift-main/
