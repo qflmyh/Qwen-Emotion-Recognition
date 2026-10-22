@@ -1,54 +1,41 @@
 #!/usr/bin/env python
-"""AffectGPT-style multimodal SFT for Qwen2.5-Omni using MER-Caption+."""
+"""AffectGPT-R1 style cold-start LoRA SFT for Qwen2.5-Omni.
+
+The trainer consumes MER-Caption+ videos, keeps Qwen-Omni's native video/audio
+pipeline, and trains only the Thinker LoRA weights plus small modality adapters.
+The assistant target is supervised after the multimodal prompt boundary only.
+"""
 import argparse
-import csv
 import json
 import os
 import random
+import re
 import shutil
-import subprocess
+import time
 import types
 from pathlib import Path
 
-os.environ.setdefault("CUDA_VISIBLE_DEVICES", "3")
-os.environ.setdefault("USE_AUDIO_IN_VIDEO", "0")
+os.environ.setdefault("USE_AUDIO_IN_VIDEO", "1")
 os.environ.setdefault("MAX_PIXELS", "200704")
 os.environ.setdefault("VIDEO_MAX_PIXELS", "200704")
 os.environ.setdefault("FPS_MAX_FRAMES", "8")
 
+import numpy as np
 import torch
-from torch.utils.data import DataLoader, Dataset
+import torch.distributed as dist
+from torch.nn.parallel import DistributedDataParallel as DDP
+from PIL import Image
+from torch.utils.data import DataLoader, Dataset, Sampler
 
 SYSTEM = ("You are Qwen, a virtual human developed by the Qwen Team, Alibaba Group, "
-          "capable of perceiving auditory inputs and generating text and speech.")
-LABEL_Q = "Please recognize all possible emotional states of the character."
-DESC_Q = "Please infer the person's emotional state and provide your reasoning process."
+          "capable of perceiving auditory and visual inputs, as well as generating text and speech.")
 DEFAULT_MODEL = "/mnt/guest/model/Qwen2.5-Omni-3B"
 DEFAULT_DATA = "/mnt/guest/project/qwen_demo/qwen_SFT/data/mer2025_train_hybrid.jsonl"
 DEFAULT_OUTPUT = "/mnt/guest/project/qwen_demo/qwen_SFT/output"
-DEFAULT_ROOT = "/mnt/share/dataset/MER2025/mer2025"
-DEFAULT_AUDIO_DIR = "/mnt/guest/project/qwen_demo/qwen_SFT/data/audio"
-
-
-def extract_audio(video_path, audio_path):
-    audio_path = Path(audio_path)
-    audio_path.parent.mkdir(parents=True, exist_ok=True)
-    if audio_path.exists() and audio_path.stat().st_size > 0:
-        return str(audio_path)
-    ffmpeg = shutil.which("ffmpeg")
-    if ffmpeg is None:
-        raise RuntimeError("ffmpeg is required to extract audio from MER2025 videos.")
-    result = subprocess.run(
-        [ffmpeg, "-nostdin", "-v", "error", "-y", "-i", str(video_path),
-         "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(audio_path)],
-        capture_output=True, text=True)
-    if result.returncode:
-        audio_path.unlink(missing_ok=True)
-        raise RuntimeError(f"Audio extraction failed for {video_path}: {result.stderr.strip()}")
-    return str(audio_path)
 
 
 class EmotionAdapter(torch.nn.Module):
+    """Zero-initialized residual adapter for one continuous modality stream."""
     def __init__(self, hidden_size, bottleneck=256, scale=0.1):
         super().__init__()
         self.norm = torch.nn.LayerNorm(hidden_size)
@@ -62,192 +49,285 @@ class EmotionAdapter(torch.nn.Module):
         return x + self.scale * self.up(self.act(self.down(self.norm(x))))
 
 
-def install_audio_emotion_adapter(thinker):
-    hidden_size = int(thinker.config.text_config.hidden_size)
-    reference = next(thinker.parameters())
-    thinker.audio_emotion_adapter = EmotionAdapter(hidden_size).to(
-        device=reference.device, dtype=reference.dtype)
-    audio_features = thinker.get_audio_features
+def install_emotion_adapters(thinker, device, dtype):
+    hidden = int(thinker.config.text_config.hidden_size)
+    thinker.audio_emotion_adapter = EmotionAdapter(hidden).to(device=device, dtype=dtype)
+    thinker.video_emotion_adapter = EmotionAdapter(hidden).to(device=device, dtype=dtype)
+    original_audio = thinker.get_audio_features
+    original_video = thinker.get_video_features
 
-    def adapted_audio(self, *args, **kwargs):
-        return self.audio_emotion_adapter(audio_features(*args, **kwargs))
+    def audio_with_adapter(self, *args, **kwargs):
+        return self.audio_emotion_adapter(original_audio(*args, **kwargs))
 
-    thinker.get_audio_features = types.MethodType(adapted_audio, thinker)
+    def video_with_adapter(self, *args, **kwargs):
+        return self.video_emotion_adapter(original_video(*args, **kwargs))
+
+    thinker.get_audio_features = types.MethodType(audio_with_adapter, thinker)
+    thinker.get_video_features = types.MethodType(video_with_adapter, thinker)
+
+
+def adapter_owner(thinker):
+    if hasattr(thinker, "module"):
+        thinker = thinker.module
+    if hasattr(thinker, "get_base_model"):
+        thinker = thinker.get_base_model()
+    return thinker
+
+
+def save_emotion_adapters(thinker, path):
+    owner = adapter_owner(thinker)
+    torch.save({
+        "audio": owner.audio_emotion_adapter.state_dict(),
+        "video": owner.video_emotion_adapter.state_dict(),
+    }, Path(path) / "emotion_adapters.pt")
+
+
+def load_emotion_adapters(thinker, path):
+    state_file = Path(path) / "emotion_adapters.pt"
+    if not state_file.exists():
+        legacy = Path(path) / "audio_emotion_adapter.pt"
+        if not legacy.exists():
+            return
+        state = {"audio": torch.load(legacy, map_location="cpu", weights_only=True)}
+    else:
+        state = torch.load(state_file, map_location="cpu", weights_only=True)
+    owner = adapter_owner(thinker)
+    if "audio" in state:
+        owner.audio_emotion_adapter.load_state_dict(state["audio"])
+    if "video" in state:
+        owner.video_emotion_adapter.load_state_dict(state["video"])
 
 
 class MERCaptionPlus(Dataset):
-    def __init__(self, paths, seed=42, data_root=DEFAULT_ROOT,
-                 audio_dir=DEFAULT_AUDIO_DIR):
+    def __init__(self, paths):
         self.rows = []
-        self.audio_dir = Path(audio_dir)
-        legacy_hybrid = False
         for path in paths:
-            legacy_hybrid |= "hybrid" in Path(path).stem
-            with Path(path).open(encoding="utf-8") as f:
-                self.rows.extend(json.loads(line) for line in f if line.strip())
+            with Path(path).open(encoding="utf-8") as handle:
+                self.rows.extend(json.loads(line) for line in handle if line.strip())
         if not self.rows:
             raise ValueError("The training dataset is empty.")
-        random.seed(seed)
-        if legacy_hybrid and any("label_answer" not in row for row in self.rows):
-            root = Path(data_root)
-            labels = {}
-            reasons = {}
-            subtitles = {}
-            try:
-                with (root / "track2_train_mercaptionplus.csv").open(encoding="utf-8") as f:
-                    for row in csv.DictReader(f):
-                        value = row["openset"].strip().strip("[]")
-                        labels[row["name"]] = [part.strip().strip("'\"")
-                                               for part in value.split(",") if part.strip()]
-                with (root / "track3_train_mercaptionplus.csv").open(encoding="utf-8") as f:
-                    reasons = {row["name"]: row["reason"] for row in csv.DictReader(f)}
-                with (root / "subtitle_chieng.csv").open(encoding="utf-8") as f:
-                    subtitles = {row["name"]: (row.get("english") or "").strip()
-                                 for row in csv.DictReader(f)}
-            except OSError as exc:
-                raise FileNotFoundError(
-                    "Legacy hybrid JSONL lacks dynamic targets; regenerate it with prepare_data.py "
-                    "or make the MER2025 CSV files available.") from exc
-            for row in self.rows:
-                name = Path(row["videos"][0]).stem
-                if name in labels and name in reasons:
-                    row["task"] = "hybrid"
-                    row["name"] = name
-                    row["subtitle"] = subtitles.get(name, "")
-                    row["label_answer"] = (
-                        "The character's emotional state is " + ", ".join(labels[name]) + ".")
-                    row["description_answer"] = reasons[name]
         for row in self.rows:
-            audios = row.get("audios")
-            if audios:
-                row["audio"] = audios[0]
+            if row.get("videos"):
+                row["video"] = row["videos"][0]
+            elif row.get("video"):
+                pass
             else:
-                videos = row.get("videos", [])
-                if not videos:
-                    raise ValueError("Each sample must provide an audio path or a video path for audio extraction.")
-                video_path = Path(videos[0])
-                row["audio"] = extract_audio(
-                    video_path, self.audio_dir / f"{video_path.stem}.wav")
+                raise ValueError("Each sample must provide a video path for multimodal SFT.")
+            messages = row.get("messages", [])
+            assistant = next((m.get("content", "") for m in messages
+                              if m.get("role") == "assistant"), "")
+            user = next((m.get("content", "") for m in messages
+                         if m.get("role") == "user"), "")
+            row["user"] = user
+            row["answer"] = assistant
+            video_path = Path(row["video"])
+            name = row.get("name") or video_path.stem
+            dataset_root = video_path.parent.parent
+            row["audio"] = str(dataset_root / "audio" / f"{name}.wav")
+            row["frames"] = str(video_path.parent / "sample8frame" / f"{name}.npz")
+            for media_path in (Path(row["audio"]), Path(row["frames"])):
+                if not media_path.exists():
+                    raise FileNotFoundError(f"Pre-extracted modality file does not exist: {media_path}")
 
     def __len__(self):
         return len(self.rows)
 
     def __getitem__(self, index):
         row = self.rows[index]
-        messages = row["messages"]
-        user_text = next(m["content"] for m in messages if m["role"] == "user")
-        user_text = user_text.replace("<video>", "").replace(
-            "The video contains visual and audio information.",
-            "The audio contains vocal information.")
-        if (row.get("task") == "hybrid" and row.get("label_answer")
-                and row.get("description_answer")):
-            label_task = random.random() < 0.5
-            question = LABEL_Q if label_task else DESC_Q
-            user_text = user_text.replace(LABEL_Q, "").replace(DESC_Q, "").strip()
-            answer = row["label_answer"] if label_task else row["description_answer"]
-        else:
-            assistant = next(m["content"] for m in messages if m["role"] == "assistant")
-            answer = assistant
-            question = LABEL_Q if LABEL_Q in user_text else DESC_Q
-        subtitle = row.get("subtitle")
-        if subtitle is not None:
-            user_text = ("The video contains visual and audio information. "
-                         f"The subtitle is: <subtitle>{subtitle}</subtitle>. {question}")
-        elif question not in user_text:
-            user_text = f"{user_text} {question}"
-        return {
-            "user": user_text,
-            "answer": answer,
-            "audio": row["audio"],
-        }
+        with np.load(row["frames"]) as sample:
+            frames = sample["frames"]
+        if frames.shape != (3, 8, 224, 224):
+            raise ValueError(f"Expected cached frames with shape (3, 8, 224, 224), got {frames.shape}")
+        video_frames = [Image.fromarray(frame.transpose(1, 2, 0))
+                        for frame in frames.transpose(1, 0, 2, 3)]
+        return {"video_frames": video_frames, "audio": row["audio"],
+                "user": row["user"], "answer": row["answer"]}
 
 
-def move_inputs(inputs, device):
-    for key, value in list(inputs.items()):
-        if torch.is_tensor(value):
-            dtype = torch.bfloat16 if value.is_floating_point() else value.dtype
-            inputs[key] = value.to(device=device, dtype=dtype)
-    return inputs
+def sampled_frames(path, nframes=8):
+    """Use AffectGPT's chronological decord sampling rule."""
+    import decord
+    reader = decord.VideoReader(uri=path)
+    length = len(reader)
+    if length <= 0:
+        raise RuntimeError(f"Empty video: {path}")
+    count = min(nframes, length)
+    indices = np.arange(0, length, length / count).astype(int).tolist()
+    indices.extend([indices[-1]] * (nframes - len(indices)))
+    return [Image.fromarray(frame) for frame in reader.get_batch(indices).asnumpy()]
 
 
-def collate(rows, processor, device):
-    from qwen_omni_utils import process_audio_info
+def make_conversation(row, assistant=False):
+    messages = [
+        {"role": "system", "content": [{"type": "text", "text": SYSTEM}]},
+        {"role": "user", "content": [
+            {"type": "video", "video": row["video_frames"], "nframes": 8},
+            {"type": "audio", "audio": row["audio"]},
+            {"type": "text", "text": row["user"]},
+        ]},
+    ]
+    if assistant:
+        messages.append({"role": "assistant", "content": [{"type": "text", "text": row["answer"]}]})
+    return messages
 
-    conversations = []
-    full_text = []
-    for row in rows:
-        conversations.append([
-            {"role": "system", "content": [{"type": "text", "text": SYSTEM}]},
-            {"role": "user", "content": [
-                {"type": "audio", "audio": row["audio"]},
-                {"type": "text", "text": row["user"]},
-            ]},
-        ])
-        full_text.append(processor.apply_chat_template(
-            conversations[-1] + [{"role": "assistant", "content": [
-                {"type": "text", "text": row["answer"]}]}],
-            add_generation_prompt=False, tokenize=False))
 
+def collate(rows, processor):
+    from qwen_omni_utils import process_audio_info, process_vision_info
+
+    conversations = [make_conversation(row) for row in rows]
+    complete = [make_conversation(row, assistant=True) for row in rows]
+    text = [processor.apply_chat_template(item, add_generation_prompt=False, tokenize=False)
+            for item in complete]
+
+    # Reuse MER2025's pre-extracted wav and uniformly sampled 8-frame cache.
     audios = process_audio_info(conversations, use_audio_in_video=False)
-    inputs = processor(
-        text=full_text, audio=audios,
-        return_tensors="pt", padding=True, use_audio_in_video=False)
+    images, videos = process_vision_info(conversations)
+    inputs = processor(text=text, audio=audios, images=images, videos=videos,
+                       return_tensors="pt", padding=True, use_audio_in_video=False)
 
     labels = torch.full_like(inputs["input_ids"], -100)
-    marker = processor.tokenizer(
-        "<|im_start|>assistant\n", add_special_tokens=False).input_ids
-    for i, ids_tensor in enumerate(inputs["input_ids"]):
-        ids = ids_tensor.tolist()
-        starts = [j + len(marker) for j in range(len(ids) - len(marker) + 1)
-                  if ids[j:j + len(marker)] == marker]
+    marker = processor.tokenizer("<|im_start|>assistant\n", add_special_tokens=False).input_ids
+    for index, token_ids in enumerate(inputs["input_ids"]):
+        ids = token_ids.tolist()
+        starts = [i + len(marker) for i in range(len(ids) - len(marker) + 1)
+                  if ids[i:i + len(marker)] == marker]
         if not starts:
             raise RuntimeError("Could not locate the assistant response boundary.")
-        labels[i, starts[-1]:] = inputs["input_ids"][i, starts[-1]:]
+        labels[index, starts[-1]:] = inputs["input_ids"][index, starts[-1]:]
     if "attention_mask" in inputs:
         labels.masked_fill_(inputs["attention_mask"] == 0, -100)
     inputs["labels"] = labels
-    return move_inputs(inputs, device)
+    return inputs
 
 
-def save_extra_adapters(thinker, output_dir):
-    owner = thinker.get_base_model() if hasattr(thinker, "get_base_model") else thinker
-    torch.save(owner.audio_emotion_adapter.state_dict(),
-               Path(output_dir) / "audio_emotion_adapter.pt")
+def move_inputs(inputs, device, dtype=torch.bfloat16, non_blocking=False):
+    if device is None:
+        return inputs
+    for key, value in list(inputs.items()):
+        if torch.is_tensor(value):
+            target_dtype = dtype if value.is_floating_point() else value.dtype
+            inputs[key] = value.to(device=device, dtype=target_dtype, non_blocking=non_blocking)
+    return inputs
 
 
-def load_extra_adapters(thinker, checkpoint):
-    path = Path(checkpoint) / "audio_emotion_adapter.pt"
-    if not path.exists():
-        path = Path(checkpoint) / "emotion_adapters.pt"
-    if path.exists():
-        owner = thinker.get_base_model() if hasattr(thinker, "get_base_model") else thinker
-        state = torch.load(path, map_location="cpu", weights_only=True)
-        if "audio" in state and isinstance(state["audio"], dict):
-            state = state["audio"]
-        owner.audio_emotion_adapter.load_state_dict(state)
+def record_stream(value, stream):
+    if torch.is_tensor(value):
+        value.record_stream(stream)
+    elif isinstance(value, dict):
+        for item in value.values():
+            record_stream(item, stream)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            record_stream(item, stream)
+
+
+class CudaPrefetchLoader:
+    def __init__(self, loader, device, dtype):
+        self.loader = loader
+        self.device = device
+        self.dtype = dtype
+        self.stream = torch.cuda.Stream(device=device) if device.type == "cuda" else None
+
+    def __len__(self):
+        return len(self.loader)
+
+    def __iter__(self):
+        if self.stream is None:
+            for batch in self.loader:
+                yield move_inputs(batch, self.device, self.dtype)
+            return
+        iterator = iter(self.loader)
+        self._preload(iterator)
+        batch = self._next(iterator)
+        while batch is not None:
+            yield batch
+            batch = self._next(iterator)
+
+    def _preload(self, iterator):
+        try:
+            batch = next(iterator)
+        except StopIteration:
+            self.batch = None
+            return
+        with torch.cuda.stream(self.stream):
+            self.batch = move_inputs(batch, self.device, self.dtype, non_blocking=True)
+
+    def _next(self, iterator):
+        torch.cuda.current_stream(self.device).wait_stream(self.stream)
+        batch = self.batch
+        if batch is not None:
+            record_stream(batch, torch.cuda.current_stream(self.device))
+        self._preload(iterator)
+        return batch
+
+
+class GlobalBatchSampler(Sampler):
+    """Partition each global batch across ranks without changing its size."""
+    def __init__(self, dataset_size, global_batch_size, rank=0, world_size=1, seed=42):
+        if world_size > global_batch_size:
+            raise ValueError("world_size cannot exceed global batch size")
+        self.dataset_size = dataset_size
+        self.global_batch_size = global_batch_size
+        self.rank = rank
+        self.world_size = world_size
+        self.seed = seed
+        self.epoch = 0
+
+    def set_epoch(self, epoch):
+        self.epoch = epoch
+
+    def __len__(self):
+        return self.dataset_size // self.global_batch_size
+
+    def __iter__(self):
+        generator = torch.Generator().manual_seed(self.seed + self.epoch)
+        indices = torch.randperm(self.dataset_size, generator=generator).tolist()
+        full_size = len(self) * self.global_batch_size
+        for offset in range(0, full_size, self.global_batch_size):
+            batch = indices[offset:offset + self.global_batch_size]
+            base = self.global_batch_size // self.world_size
+            remainder = self.global_batch_size % self.world_size
+            begin = self.rank * base + min(self.rank, remainder)
+            end = begin + base + int(self.rank < remainder)
+            yield batch[begin:end]
+
+
+def set_learning_rate(optimizer, global_step, total_steps, warmup_steps,
+                      warmup_lr, init_lr, min_lr):
+    """Match AffectGPT's linear-warmup/cosine schedule and configured values."""
+    if global_step < warmup_steps:
+        lr = warmup_lr + (init_lr - warmup_lr) * global_step / max(warmup_steps, 1)
+    else:
+        progress = min(1.0, global_step / max(total_steps, 1))
+        lr = (init_lr - min_lr) * 0.5 * (1.0 + np.cos(np.pi * progress)) + min_lr
+    for group in optimizer.param_groups:
+        group["lr"] = float(lr)
+    return float(lr)
 
 
 def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", default=DEFAULT_MODEL)
     parser.add_argument("--dataset", default=DEFAULT_DATA, help="Comma-separated JSONL files")
-    parser.add_argument("--data_root", default=DEFAULT_ROOT,
-                        help="MER2025 CSV root; used to enrich older hybrid JSONL files")
-    parser.add_argument("--audio_dir", default=DEFAULT_AUDIO_DIR,
-                        help="Cache directory for audio extracted from legacy video-only JSONL")
     parser.add_argument("--output_dir", default=DEFAULT_OUTPUT)
-    parser.add_argument("--attn_impl", choices=["sdpa", "eager", "flash_attention_2"], default="sdpa")
+    # Match the reference AffectGPT training script.
+    parser.add_argument("--attn_impl", choices=["sdpa", "eager", "flash_attention_2"],
+                        default="flash_attention_2")
     parser.add_argument("--lora_rank", type=int, default=64)
     parser.add_argument("--lora_alpha", type=float, default=None)
     parser.add_argument("--lora_dropout", type=float, default=0.05)
-    parser.add_argument("--num_train_epochs", type=int, default=3)
-    parser.add_argument("--max_steps", type=int, default=-1)
-    parser.add_argument("--per_device_train_batch_size", type=int, default=1)
+    # Match the reference script's per-device batch, accumulation and schedule.
+    parser.add_argument("--num_train_epochs", type=int, default=60)
+    parser.add_argument("--iters_per_epoch", type=int, default=5000)
+    parser.add_argument("--batch_size", type=int, default=1)
     parser.add_argument("--gradient_accumulation_steps", type=int, default=3)
+    parser.add_argument("--max_steps", type=int, default=-1, help="Optional smoke-test limit")
     parser.add_argument("--learning_rate", type=float, default=1e-5)
-    parser.add_argument("--warmup_ratio", type=float, default=0.03)
+    parser.add_argument("--min_learning_rate", type=float, default=1e-5)
+    parser.add_argument("--warmup_learning_rate", type=float, default=0.0)
+    parser.add_argument("--warmup_steps", type=int, default=5000)
     parser.add_argument("--dataloader_num_workers", type=int, default=4)
-    parser.add_argument("--logging_steps", type=int, default=5)
+    parser.add_argument("--logging_steps", type=int, default=10)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--resume_from_checkpoint", default=None)
     return parser.parse_args()
@@ -255,94 +335,196 @@ def parse_args():
 
 def main():
     args = parse_args()
+    distributed = "RANK" in os.environ and "WORLD_SIZE" in os.environ
+    if distributed:
+        dist.init_process_group(backend="nccl")
+        rank = dist.get_rank()
+        world_size = dist.get_world_size()
+        local_rank = int(os.environ["LOCAL_RANK"])
+        torch.cuda.set_device(local_rank)
+        device = torch.device("cuda", local_rank)
+    else:
+        rank, world_size = 0, 1
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    is_main = rank == 0
+    if world_size > args.batch_size:
+        raise ValueError("world size must be <= global batch size to preserve batch semantics")
+
     random.seed(args.seed)
+    np.random.seed(args.seed)
     torch.manual_seed(args.seed)
-    paths = [p for p in args.dataset.split(",") if p]
-    dataset = MERCaptionPlus(
-        paths, seed=args.seed, data_root=args.data_root, audio_dir=args.audio_dir)
+    paths = [path for path in args.dataset.split(",") if path]
+    dataset = MERCaptionPlus(paths)
 
     from peft import LoraConfig, PeftModel, TaskType, get_peft_model
     from transformers import Qwen2_5OmniForConditionalGeneration, Qwen2_5OmniProcessor
 
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    use_cuda = device.type == "cuda"
+    dtype = torch.bfloat16 if use_cuda else torch.float32
     model = Qwen2_5OmniForConditionalGeneration.from_pretrained(
-        args.model, torch_dtype=torch.bfloat16,
-        attn_implementation=args.attn_impl)
+        args.model, torch_dtype=dtype, attn_implementation=args.attn_impl)
     model.to(device)
-    model.disable_talker()
+    if hasattr(model, "disable_talker"):
+        model.disable_talker()
     thinker = model.thinker
-    install_audio_emotion_adapter(thinker)
-    model.config.thinker_config.use_cache = False
-    thinker.gradient_checkpointing_enable(
-        gradient_checkpointing_kwargs={"use_reentrant": False})
+    thinker.config._name_or_path = str(Path(args.model).resolve())
+    install_emotion_adapters(thinker, device, dtype)
+    if hasattr(model.config, "thinker_config"):
+        model.config.thinker_config.use_cache = False
+    thinker.config.use_cache = False
+    try:
+        thinker.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+    except TypeError:
+        thinker.gradient_checkpointing_enable()
+
     if args.resume_from_checkpoint:
-        thinker = PeftModel.from_pretrained(
-            thinker, args.resume_from_checkpoint, is_trainable=True)
-        load_extra_adapters(thinker, args.resume_from_checkpoint)
+        thinker = PeftModel.from_pretrained(thinker, args.resume_from_checkpoint, is_trainable=True)
+        load_emotion_adapters(thinker, args.resume_from_checkpoint)
     else:
         thinker = get_peft_model(thinker, LoraConfig(
             task_type=TaskType.CAUSAL_LM, r=args.lora_rank,
             lora_alpha=args.lora_alpha or 2 * args.lora_rank,
             lora_dropout=args.lora_dropout,
             target_modules=["q_proj", "k_proj", "v_proj", "o_proj",
-                            "gate_proj", "up_proj", "down_proj"]))
-    adapter_owner = thinker.get_base_model() if hasattr(thinker, "get_base_model") else thinker
-    for parameter in adapter_owner.audio_emotion_adapter.parameters():
+                            "gate_proj", "up_proj", "down_proj"],
+        ))
+    for peft_config in thinker.peft_config.values():
+        peft_config.base_model_name_or_path = str(Path(args.model).resolve())
+    model.thinker = thinker
+    owner = adapter_owner(thinker)
+    # Keep the existing audio/video emotion adapters trainable as requested.
+    for parameter in owner.audio_emotion_adapter.parameters():
         parameter.requires_grad = True
-    for module in (thinker.visual, thinker.audio_tower):
+    for parameter in owner.video_emotion_adapter.parameters():
+        parameter.requires_grad = True
+    for module in (owner.visual, owner.audio_tower):
         for parameter in module.parameters():
             parameter.requires_grad = False
     if hasattr(thinker, "enable_input_require_grads"):
         thinker.enable_input_require_grads()
 
     processor = Qwen2_5OmniProcessor.from_pretrained(args.model)
-    optimizer = torch.optim.AdamW(
-        [p for p in thinker.parameters() if p.requires_grad],
-        lr=args.learning_rate, weight_decay=0.05)
-    loader = DataLoader(
-        dataset, batch_size=args.per_device_train_batch_size, shuffle=True,
-        num_workers=args.dataloader_num_workers, drop_last=True, pin_memory=True,
-        collate_fn=lambda rows: collate(
-            rows, processor, None))
+    batch_sampler = GlobalBatchSampler(
+        len(dataset), args.batch_size, rank=rank, world_size=world_size, seed=args.seed)
+    loader_kwargs = dict(
+        batch_sampler=batch_sampler, collate_fn=lambda rows: collate(rows, processor),
+        num_workers=args.dataloader_num_workers, pin_memory=use_cuda,
+    )
+    if args.dataloader_num_workers > 0:
+        loader_kwargs.update(persistent_workers=True, prefetch_factor=2)
+    loader = CudaPrefetchLoader(DataLoader(dataset, **loader_kwargs), device, dtype)
     if len(loader) == 0:
-        raise ValueError("Dataset has fewer samples than the configured batch size.")
-    steps_per_epoch = len(loader)
-    total_steps = args.max_steps if args.max_steps > 0 else steps_per_epoch * args.num_train_epochs
-    total_updates = (total_steps + args.gradient_accumulation_steps - 1) // args.gradient_accumulation_steps
-    warmup_steps = max(1, int(total_updates * args.warmup_ratio))
-    output_dir = Path(args.output_dir) / "affectgpt"
+        raise ValueError("Dataset has fewer samples than the configured global batch size.")
+
+    if distributed:
+        thinker = DDP(thinker, device_ids=[device.index], output_device=device.index,
+                      find_unused_parameters=False, broadcast_buffers=False)
+        model.thinker = thinker
+    trainable = [parameter for parameter in thinker.parameters() if parameter.requires_grad]
+    optimizer = torch.optim.AdamW(trainable, lr=args.learning_rate, weight_decay=0.05)
+    total_micro_steps = args.num_train_epochs * args.iters_per_epoch
+    if args.max_steps > 0:
+        total_micro_steps = min(total_micro_steps,
+                                 args.max_steps * args.gradient_accumulation_steps)
+    total_optimizer_steps = total_micro_steps // args.gradient_accumulation_steps
+    output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
+
+    micro_step = 0
+    optimizer_step = 0
+    start_epoch = 0
+    if args.resume_from_checkpoint:
+        trainer_state = Path(args.resume_from_checkpoint) / "trainer_state.pt"
+        if trainer_state.exists():
+            state = torch.load(trainer_state, map_location="cpu", weights_only=False)
+            if "optimizer" in state:
+                optimizer.load_state_dict(state["optimizer"])
+            optimizer_step = int(state.get("step", 0))
+            micro_step = int(state.get("micro_step", optimizer_step * args.gradient_accumulation_steps))
+            start_epoch = micro_step // args.iters_per_epoch
+            if is_main:
+                print(f"Resuming from {args.resume_from_checkpoint}: micro_step={micro_step} "
+                      f"optimizer_step={optimizer_step}", flush=True)
+
     thinker.train()
     optimizer.zero_grad(set_to_none=True)
-    step = 0
-    optimizer_step = 0
-    while step < total_steps:
-        for batch in loader:
-            if step >= total_steps:
+    started = time.perf_counter()
+    for epoch in range(start_epoch, args.num_train_epochs):
+        batch_sampler.set_epoch(epoch)
+        loader_iter = iter(loader)
+        first_iter = micro_step % args.iters_per_epoch if epoch == start_epoch else 0
+        for iter_idx in range(first_iter, args.iters_per_epoch):
+            if micro_step >= total_micro_steps:
                 break
-            batch = move_inputs(batch, device)
-            loss = thinker(**batch, return_dict=True).loss
+            try:
+                batch = next(loader_iter)
+            except StopIteration:
+                # The paper uses a fixed number of iterations per epoch. If a
+                # smaller custom dataset runs out, reshuffle and continue it.
+                batch_sampler.set_epoch(epoch + 1)
+                loader_iter = iter(loader)
+                batch = next(loader_iter)
+            lr = set_learning_rate(
+                optimizer, micro_step, total_micro_steps, args.warmup_steps,
+                args.warmup_learning_rate, args.learning_rate, args.min_learning_rate)
+            output = thinker(**batch, return_dict=True)
+            loss = output.loss
+            token_count = (batch["labels"][:, 1:] != -100).sum().to(device=device, dtype=torch.float32)
+            global_token_count = token_count.clone()
+            if distributed:
+                dist.all_reduce(global_token_count, op=dist.ReduceOp.SUM)
+                loss = loss * (token_count * world_size / global_token_count.clamp_min(1.0))
             (loss / args.gradient_accumulation_steps).backward()
-            step += 1
-            if step % args.gradient_accumulation_steps == 0 or step == total_steps:
-                torch.nn.utils.clip_grad_norm_(
-                    [p for p in thinker.parameters() if p.requires_grad], 1.0)
-                lr_scale = min(1.0, (optimizer_step + 1) / warmup_steps)
-                for group in optimizer.param_groups:
-                    group["lr"] = args.learning_rate * lr_scale
+            if (micro_step + 1) % args.gradient_accumulation_steps == 0:
+                torch.nn.utils.clip_grad_norm_(trainable, 1.0)
                 optimizer.step()
                 optimizer.zero_grad(set_to_none=True)
                 optimizer_step += 1
-            if step % args.logging_steps == 0 or step == 1:
-                print(f"step={step}/{total_steps} loss={loss.item():.4f}", flush=True)
-    # Save only once, after all training steps finish. This keeps the output
-    # directory small and avoids interruptions during periodic checkpointing.
-    checkpoint = output_dir / "checkpoint-final"
-    checkpoint.mkdir(parents=True, exist_ok=True)
-    thinker.save_pretrained(checkpoint)
-    processor.save_pretrained(checkpoint)
-    save_extra_adapters(thinker, checkpoint)
-    print(f"Training complete: {output_dir}", flush=True)
+
+            if is_main and (micro_step == 0 or (micro_step + 1) % args.logging_steps == 0):
+                print(f"epoch={epoch + 1}/{args.num_train_epochs} "
+                      f"iter={iter_idx + 1}/{args.iters_per_epoch} "
+                      f"micro_step={micro_step + 1}/{total_micro_steps} "
+                      f"optimizer_step={optimizer_step}/{total_optimizer_steps} lr={lr:.8g} "
+                      f"loss={output.loss.item():.4f} elapsed={time.perf_counter() - started:.1f}s",
+                      flush=True)
+            micro_step += 1
+        if distributed:
+            dist.barrier()
+        if epoch + 1 == 30:
+            if is_main:
+                checkpoint = output_dir / "checkpoint-030"
+                checkpoint.mkdir(parents=True, exist_ok=True)
+                thinker_to_save = thinker.module if hasattr(thinker, "module") else thinker
+                thinker_to_save.save_pretrained(checkpoint)
+                processor.save_pretrained(checkpoint)
+                save_emotion_adapters(thinker_to_save, checkpoint)
+                torch.save({"epoch": epoch + 1, "step": optimizer_step,
+                            "micro_step": micro_step,
+                            "optimizer": optimizer.state_dict()},
+                           checkpoint / "trainer_state.pt")
+                print(f"Saved epoch-30 checkpoint: {checkpoint}", flush=True)
+            if distributed:
+                dist.barrier()
+        if micro_step >= total_micro_steps:
+            break
+
+    if distributed:
+        dist.barrier()
+    if is_main:
+        checkpoint = output_dir / "checkpoint-final"
+        checkpoint.mkdir(parents=True, exist_ok=True)
+        thinker_to_save = thinker.module if hasattr(thinker, "module") else thinker
+        thinker_to_save.save_pretrained(checkpoint)
+        processor.save_pretrained(checkpoint)
+        save_emotion_adapters(thinker_to_save, checkpoint)
+        torch.save({"step": optimizer_step, "micro_step": micro_step,
+                    "optimizer": optimizer.state_dict()},
+                   checkpoint / "trainer_state.pt")
+        print(f"Training complete: {checkpoint}", flush=True)
+    if distributed:
+        dist.barrier()
+        dist.destroy_process_group()
 
 
 if __name__ == "__main__":

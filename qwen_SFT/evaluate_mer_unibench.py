@@ -13,10 +13,13 @@ from PIL import Image
 
 ROOT = Path("/mnt/share/dataset/mer-unibench")
 MODEL = "/mnt/guest/model/Qwen2.5-Omni-3B"
-ADAPTER = "/mnt/guest/project/qwen_demo/qwen_SFT/grpo_output/checkpoint-final"
+ADAPTER = "/mnt/guest/project/qwen_demo/qwen_SFT/grpo_output_20261021_2gpu/checkpoint-final"
 SYSTEM = ("You are Qwen, a virtual human developed by the Qwen Team, Alibaba Group, "
           "capable of perceiving auditory and visual inputs, as well as generating text and speech.")
 QUESTION = "Please recognize all possible emotional states of the character."
+QUESTION_EMOTION_ONLY = ("Recognize all possible emotional states of the main character. "
+                         "Output only the emotion label or labels, separated by commas. "
+                         "Do not provide reasoning, explanations, or any other text.")
 
 
 def csv_map(path, value_column):
@@ -95,28 +98,44 @@ def main():
     parser.add_argument("--output", type=Path,
                         default=Path("qwen_SFT/mer_unibench_eval/predictions.jsonl"))
     parser.add_argument("--limit", type=int, default=0, help="debug limit per dataset")
+    parser.add_argument("--shard_index", type=int, default=0,
+                        help="zero-based sample shard index for multi-GPU evaluation")
+    parser.add_argument("--num_shards", type=int, default=1,
+                        help="number of sample shards processed in parallel")
     parser.add_argument("--max_new_tokens", type=int, default=256)
+    parser.add_argument("--emotion_only", action="store_true",
+                        help="ask for emotion labels only, without a reasoning explanation")
     parser.add_argument("--seed", type=int, default=2026)
+    parser.add_argument("--attn_impl", choices=("sdpa", "flash_attention_2", "eager"), default="sdpa")
     args = parser.parse_args()
+    if not 0 <= args.shard_index < args.num_shards:
+        parser.error("shard_index must satisfy 0 <= shard_index < num_shards")
+    question = QUESTION_EMOTION_ONLY if args.emotion_only else QUESTION
     random.seed(args.seed)
     torch.manual_seed(args.seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(args.seed)
 
-    from peft import PeftModel
     from qwen_omni_utils import process_mm_info
+    from peft import PeftModel
     from transformers import Qwen2_5OmniForConditionalGeneration, Qwen2_5OmniProcessor
+    from train_lora import install_emotion_adapters, load_emotion_adapters
 
     datasets = benchmark_datasets(args.dataset_root)
     expected = sum(len(dataset["corpus"]) for dataset in datasets)
     print(f"MER-UniBench: {len(datasets)} datasets, {expected} test samples", flush=True)
     processor = Qwen2_5OmniProcessor.from_pretrained(args.model)
-    model = Qwen2_5OmniForConditionalGeneration.from_pretrained(
-        args.model, torch_dtype=torch.bfloat16, attn_implementation="sdpa")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    dtype = torch.bfloat16 if device.type == "cuda" else torch.float32
+    model = Qwen2_5OmniForConditionalGeneration.from_pretrained(
+        args.model, torch_dtype=dtype, attn_implementation=args.attn_impl)
     model.to(device)
     model.disable_talker()
-    thinker = PeftModel.from_pretrained(model.thinker, args.adapter, is_trainable=False)
+    base_thinker = model.thinker
+    install_emotion_adapters(base_thinker, device, dtype)
+    thinker = PeftModel.from_pretrained(base_thinker, args.adapter, is_trainable=False)
+    load_emotion_adapters(thinker, args.adapter)
+    print(f"Evaluation mode: base model + adapter={args.adapter}", flush=True)
     thinker.eval()
     thinker.config.use_cache = True
     model.thinker = thinker
@@ -133,6 +152,7 @@ def main():
                 except (json.JSONDecodeError, KeyError):
                     continue
     processed = len(done)
+    global_offset = 0
     with args.output.open("a", encoding="utf-8") as handle:
         for dataset in datasets:
             name, base = dataset["name"], dataset["base"]
@@ -140,6 +160,11 @@ def main():
             names = list(corpus)
             if args.limit:
                 names = names[:args.limit]
+            original_count = len(names)
+            if args.num_shards > 1:
+                names = [sample for local_index, sample in enumerate(names)
+                         if (global_offset + local_index) % args.num_shards == args.shard_index]
+            global_offset += original_count
             audio_root, video_root = base / dataset["audio_dir"], base / dataset["video_dir"]
             print(f"dataset={name} samples={len(names)} task={dataset['task']}", flush=True)
             for index, sample in enumerate(names, 1):
@@ -157,7 +182,7 @@ def main():
                         {"role": "user", "content": [
                             {"type": "audio", "audio": str(audio_path)},
                             {"type": "video", "video": frames, "sample_fps": 2.0},
-                            {"type": "text", "text": f"Subtitle: {subtitle}\n{QUESTION}"},
+                            {"type": "text", "text": f"Subtitle: {subtitle}\n{question}"},
                         ]},
                     ]
                     prompt = processor.apply_chat_template(
@@ -172,8 +197,7 @@ def main():
                         generated = model.generate(
                             **inputs, return_audio=False,
                             thinker_max_new_tokens=args.max_new_tokens,
-                            thinker_do_sample=True, thinker_temperature=1.0,
-                            thinker_top_p=0.9,
+                            thinker_do_sample=False,
                             thinker_pad_token_id=tokenizer.pad_token_id)
                     prompt_length = inputs["input_ids"].shape[1]
                     text = tokenizer.decode(generated[0, prompt_length:], skip_special_tokens=True)

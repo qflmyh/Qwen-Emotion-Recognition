@@ -1,0 +1,184 @@
+
+*****************************************
+Setting OMP_NUM_THREADS environment variable for each process to be 1 in default, to avoid your system being overloaded, please further tune the variable for optimal performance in your application as needed. 
+*****************************************
+Loaded MER2025-OV rows=1000 labels=/mnt/guest/source_code/AffectGPT-master/AffectGPT-master/AffectGPT-RL/dataset/mer2025ov1000-emotion.csv
+The image processor of type `Qwen2VLImageProcessor` is now loaded as a fast processor by default, even if the model checkpoint was saved with a slow processor. This is a breaking change and may produce slightly different outputs. To continue using the slow processor, instantiate this class with `use_fast=False`. Note that this behavior will be extended to all models in a future release.
+Loaded MER2025-OV rows=1000 labels=/mnt/guest/source_code/AffectGPT-master/AffectGPT-master/AffectGPT-RL/dataset/mer2025ov1000-emotion.csv
+The image processor of type `Qwen2VLImageProcessor` is now loaded as a fast processor by default, even if the model checkpoint was saved with a slow processor. This is a breaking change and may produce slightly different outputs. To continue using the slow processor, instantiate this class with `use_fast=False`. Note that this behavior will be extended to all models in a future release.
+`torch_dtype` is deprecated! Use `dtype` instead!
+Unrecognized keys in `rope_scaling` for 'rope_type'='default': {'mrope_section'}
+`torch_dtype` is deprecated! Use `dtype` instead!
+Unrecognized keys in `rope_scaling` for 'rope_type'='default': {'mrope_section'}
+Loading checkpoint shards:   0%|          | 0/3 [00:00<?, ?it/s]Loading checkpoint shards:   0%|          | 0/3 [00:00<?, ?it/s]Loading checkpoint shards:  67%|██████▋   | 2/3 [00:00<00:00, 14.63it/s]Loading checkpoint shards:  67%|██████▋   | 2/3 [00:00<00:00, 14.77it/s]Loading checkpoint shards: 100%|██████████| 3/3 [00:00<00:00, 14.45it/s]
+Loading checkpoint shards: 100%|██████████| 3/3 [00:00<00:00, 14.52it/s]
+step=1/10000 loss=0.0000 reward=0.480 ew_f1=0.480 format=1.000 reward_std=0.277 lr=1.04e-07 grad_norm=23.317 name=samplenew3_00095822
+completions=['<answer>anger, frustration, annoyance</answer>', '<answer>anger, frustration, annoyance</answer>', '<answer>neutral</answer>', '<answer>anger, frustration, annoyance</answer>']
+step=2/10000 loss=0.0000 reward=0.200 ew_f1=0.200 format=1.000 reward_std=0.000 lr=1.07e-07 grad_norm=11.982 name=samplenew3_00101799
+completions=['<answer>confused, frustrated, determined</answer>', '<answer>confused, frustrated, determined</answer>', '<answer>confused, frustrated, determined</answer>', '<answer>confused, frustrated, determined</answer>']
+step=3/10000 loss=0.0000 reward=0.315 ew_f1=0.315 format=0.500 reward_std=0.323 lr=1.11e-07 grad_norm=10.901 name=samplenew3_00097249
+completions=['<answer>confused, disappointed, resigned</answer>', "Based on the pixelated or unclear features of the character's facial expressions and body movements in the video clues, as well as the high-pitched, excited tone and fast-paced speaking style of the male voice in the audio clues, we can infer that the character may be feeling happy or excited, but also possibly anxious or tense. Therefore, the character's emotional state may be complex, including both positive and negative emotions. However, due to the lack of more background information, we", '<answer>confused, doubtful, disappointed</answer>', 'Based on the neutral facial expressions and body language described in the video clues, as well as the monotone voice and deliberate speaking style described in the audio clues, we can infer that this person might feel emotionally numb, detached, or uninvolved. Therefore, the emotion label for this person is: neutral, emotionally numb, detached.\nAnswer:<neutral, emotionally numb, detached>']
+step=4/10000 loss=0.0000 reward=0.810 ew_f1=0.810 format=1.000 reward_std=0.064 lr=1.14e-07 grad_norm=14.016 name=samplenew3_00089546
+step=5/10000 loss=0.0000 reward=0.559 ew_f1=0.559 format=1.000 reward_std=0.095 lr=1.18e-07 grad_norm=14.245 name=samplenew3_00038413
+step=6/10000 loss=0.0000 reward=0.675 ew_f1=0.675 format=1.000 reward_std=0.085 lr=1.22e-07 grad_norm=31.222 name=samplenew3_00011031
+step=7/10000 loss=0.0000 reward=0.575 ew_f1=0.575 format=1.000 reward_std=0.043 lr=1.25e-07 grad_norm=23.371 name=samplenew3_00084144
+step=8/10000 loss=-0.0000 reward=0.638 ew_f1=0.638 format=1.000 reward_std=0.112 lr=1.29e-07 grad_norm=16.495 name=samplenew3_00052445
+step=9/10000 loss=-0.0000 reward=0.075 ew_f1=0.075 format=0.250 reward_std=0.130 lr=1.32e-07 grad_norm=17.679 name=samplenew3_00100716
+step=10/10000 loss=0.0000 reward=0.000 ew_f1=0.000 format=0.000 reward_std=0.000 lr=1.36e-07 grad_norm=0.000 name=samplenew3_00073247
+step=11/10000 loss=0.0000 reward=0.733 ew_f1=0.733 format=1.000 reward_std=0.133 lr=1.40e-07 grad_norm=12.353 name=samplenew3_00046544
+step=12/10000 loss=0.0000 reward=0.370 ew_f1=0.370 format=1.000 reward_std=0.191 lr=1.43e-07 grad_norm=15.715 name=samplenew3_00034178
+step=13/10000 loss=0.0000 reward=0.000 ew_f1=0.000 format=1.000 reward_std=0.000 lr=1.47e-07 grad_norm=11.526 name=samplenew3_00055640
+step=14/10000 loss=0.0000 reward=0.000 ew_f1=0.000 format=1.000 reward_std=0.000 lr=1.50e-07 grad_norm=8.568 name=samplenew3_00074773
+step=15/10000 loss=0.0000 reward=0.287 ew_f1=0.287 format=1.000 reward_std=0.288 lr=1.54e-07 grad_norm=32.551 name=samplenew3_00086005
+step=16/10000 loss=-0.0000 reward=0.070 ew_f1=0.070 format=1.000 reward_std=0.122 lr=1.58e-07 grad_norm=16.666 name=samplenew3_00093126
+step=17/10000 loss=0.0000 reward=0.408 ew_f1=0.408 format=1.000 reward_std=0.130 lr=1.61e-07 grad_norm=8.927 name=samplenew3_00069925
+step=18/10000 loss=-0.0000 reward=0.190 ew_f1=0.190 format=0.500 reward_std=0.191 lr=1.65e-07 grad_norm=14.488 name=samplenew3_00017188
+step=19/10000 loss=-0.0000 reward=0.283 ew_f1=0.283 format=0.750 reward_std=0.175 lr=1.68e-07 grad_norm=14.918 name=samplenew3_00013894
+step=20/10000 loss=0.0000 reward=0.661 ew_f1=0.661 format=1.000 reward_std=0.012 lr=1.72e-07 grad_norm=20.634 name=samplenew3_00073429
+step=21/10000 loss=0.0000 reward=0.718 ew_f1=0.718 format=1.000 reward_std=0.078 lr=1.76e-07 grad_norm=14.151 name=samplenew3_00097141
+step=22/10000 loss=-0.0000 reward=0.333 ew_f1=0.333 format=1.000 reward_std=0.346 lr=1.79e-07 grad_norm=20.680 name=samplenew3_00033038
+step=23/10000 loss=0.0000 reward=0.000 ew_f1=0.000 format=1.000 reward_std=0.000 lr=1.83e-07 grad_norm=17.992 name=samplenew3_00021710
+step=24/10000 loss=0.0000 reward=0.385 ew_f1=0.385 format=1.000 reward_std=0.250 lr=1.86e-07 grad_norm=10.981 name=samplenew3_00060100
+step=25/10000 loss=0.0000 reward=0.000 ew_f1=0.000 format=1.000 reward_std=0.000 lr=1.90e-07 grad_norm=11.373 name=samplenew3_00070624
+step=26/10000 loss=0.0000 reward=0.000 ew_f1=0.000 format=0.750 reward_std=0.000 lr=1.94e-07 grad_norm=11.396 name=samplenew3_00074429
+step=27/10000 loss=0.0000 reward=0.480 ew_f1=0.480 format=1.000 reward_std=0.000 lr=1.97e-07 grad_norm=0.000 name=samplenew3_00014051
+step=28/10000 loss=-0.0000 reward=0.400 ew_f1=0.400 format=1.000 reward_std=0.023 lr=2.01e-07 grad_norm=15.300 name=samplenew3_00081164
+step=29/10000 loss=-0.0000 reward=0.490 ew_f1=0.490 format=1.000 reward_std=0.091 lr=2.04e-07 grad_norm=22.048 name=samplenew3_00053533
+step=30/10000 loss=0.0000 reward=0.000 ew_f1=0.000 format=0.000 reward_std=0.000 lr=2.08e-07 grad_norm=0.000 name=samplenew3_00104501
+step=31/10000 loss=-0.0000 reward=0.483 ew_f1=0.483 format=1.000 reward_std=0.279 lr=2.12e-07 grad_norm=16.402 name=samplenew3_00026355
+step=32/10000 loss=0.0000 reward=0.190 ew_f1=0.190 format=0.500 reward_std=0.191 lr=2.15e-07 grad_norm=15.795 name=samplenew3_00047302
+step=33/10000 loss=0.0000 reward=0.545 ew_f1=0.545 format=1.000 reward_std=0.055 lr=2.19e-07 grad_norm=17.619 name=samplenew3_00022827
+step=34/10000 loss=0.0000 reward=0.733 ew_f1=0.733 format=1.000 reward_std=0.158 lr=2.22e-07 grad_norm=16.050 name=samplenew3_00053413
+step=35/10000 loss=0.0000 reward=0.170 ew_f1=0.170 format=1.000 reward_std=0.210 lr=2.26e-07 grad_norm=15.776 name=samplenew3_00107061
+step=36/10000 loss=0.0000 reward=0.000 ew_f1=0.000 format=1.000 reward_std=0.000 lr=2.30e-07 grad_norm=12.396 name=samplenew3_00076372
+step=37/10000 loss=0.0000 reward=0.723 ew_f1=0.723 format=1.000 reward_std=0.122 lr=2.33e-07 grad_norm=13.523 name=samplenew3_00007139
+step=38/10000 loss=-0.0000 reward=0.253 ew_f1=0.253 format=1.000 reward_std=0.150 lr=2.37e-07 grad_norm=19.614 name=samplenew3_00081372
+step=39/10000 loss=-0.0000 reward=0.513 ew_f1=0.513 format=1.000 reward_std=0.041 lr=2.40e-07 grad_norm=10.034 name=samplenew3_00093328
+step=40/10000 loss=0.0000 reward=0.000 ew_f1=0.000 format=1.000 reward_std=0.000 lr=2.44e-07 grad_norm=24.018 name=samplenew3_00099194
+step=41/10000 loss=0.0000 reward=0.220 ew_f1=0.220 format=1.000 reward_std=0.243 lr=2.48e-07 grad_norm=14.324 name=samplenew3_00009250
+step=42/10000 loss=0.0000 reward=0.110 ew_f1=0.110 format=0.750 reward_std=0.064 lr=2.51e-07 grad_norm=13.610 name=samplenew3_00087669
+step=43/10000 loss=0.0000 reward=0.530 ew_f1=0.530 format=0.750 reward_std=0.314 lr=2.55e-07 grad_norm=12.809 name=samplenew3_00082266
+step=44/10000 loss=-0.0000 reward=0.672 ew_f1=0.672 format=1.000 reward_std=0.144 lr=2.58e-07 grad_norm=7.500 name=samplenew3_00013235
+step=45/10000 loss=0.0000 reward=0.000 ew_f1=0.000 format=0.750 reward_std=0.000 lr=2.62e-07 grad_norm=12.157 name=samplenew3_00087053
+step=46/10000 loss=0.0000 reward=0.025 ew_f1=0.025 format=1.000 reward_std=0.043 lr=2.66e-07 grad_norm=11.576 name=samplenew3_00107703
+step=47/10000 loss=0.0000 reward=0.545 ew_f1=0.545 format=0.750 reward_std=0.315 lr=2.69e-07 grad_norm=6.899 name=samplenew3_00052547
+step=48/10000 loss=-0.0000 reward=0.383 ew_f1=0.383 format=1.000 reward_std=0.162 lr=2.73e-07 grad_norm=12.338 name=samplenew3_00057970
+step=49/10000 loss=0.0000 reward=0.480 ew_f1=0.480 format=1.000 reward_std=0.000 lr=2.76e-07 grad_norm=10.902 name=samplenew3_00085285
+step=50/10000 loss=-0.0000 reward=0.803 ew_f1=0.803 format=1.000 reward_std=0.089 lr=2.80e-07 grad_norm=6.518 name=samplenew3_00048769
+step=51/10000 loss=-0.0000 reward=0.065 ew_f1=0.065 format=0.750 reward_std=0.068 lr=2.84e-07 grad_norm=11.804 name=samplenew3_00053105
+step=52/10000 loss=0.0000 reward=0.303 ew_f1=0.303 format=1.000 reward_std=0.303 lr=2.87e-07 grad_norm=16.482 name=samplenew3_00103347
+step=53/10000 loss=0.0000 reward=0.787 ew_f1=0.787 format=1.000 reward_std=0.000 lr=2.91e-07 grad_norm=13.640 name=samplenew3_00049549
+step=54/10000 loss=-0.0000 reward=0.663 ew_f1=0.663 format=1.000 reward_std=0.017 lr=2.94e-07 grad_norm=16.668 name=samplenew3_00091695
+step=55/10000 loss=0.0000 reward=0.075 ew_f1=0.075 format=1.000 reward_std=0.043 lr=2.98e-07 grad_norm=15.816 name=samplenew3_00084195
+step=56/10000 loss=-0.0000 reward=0.530 ew_f1=0.530 format=1.000 reward_std=0.040 lr=3.02e-07 grad_norm=11.355 name=samplenew3_00006583
+step=57/10000 loss=0.0000 reward=0.553 ew_f1=0.553 format=1.000 reward_std=0.113 lr=3.05e-07 grad_norm=13.932 name=samplenew3_00027090
+step=58/10000 loss=0.0000 reward=0.130 ew_f1=0.130 format=0.500 reward_std=0.225 lr=3.09e-07 grad_norm=13.027 name=samplenew3_00094484
+step=59/10000 loss=-0.0000 reward=0.752 ew_f1=0.752 format=1.000 reward_std=0.160 lr=3.12e-07 grad_norm=14.151 name=samplenew3_00015169
+step=60/10000 loss=-0.0000 reward=0.615 ew_f1=0.615 format=1.000 reward_std=0.031 lr=3.16e-07 grad_norm=13.060 name=samplenew3_00061134
+step=61/10000 loss=-0.0000 reward=0.253 ew_f1=0.253 format=1.000 reward_std=0.300 lr=3.20e-07 grad_norm=18.659 name=samplenew3_00102811
+step=62/10000 loss=0.0000 reward=0.608 ew_f1=0.608 format=1.000 reward_std=0.072 lr=3.23e-07 grad_norm=13.117 name=samplenew3_00094662
+step=63/10000 loss=-0.0000 reward=0.380 ew_f1=0.380 format=1.000 reward_std=0.149 lr=3.27e-07 grad_norm=16.085 name=samplenew3_00021795
+step=64/10000 loss=0.0000 reward=0.470 ew_f1=0.470 format=0.750 reward_std=0.271 lr=3.30e-07 grad_norm=14.877 name=samplenew3_00090647
+step=65/10000 loss=-0.0000 reward=0.703 ew_f1=0.703 format=1.000 reward_std=0.081 lr=3.34e-07 grad_norm=12.290 name=samplenew3_00005614
+step=66/10000 loss=0.0000 reward=0.840 ew_f1=0.840 format=1.000 reward_std=0.000 lr=3.38e-07 grad_norm=12.388 name=samplenew3_00030374
+step=67/10000 loss=0.0000 reward=0.828 ew_f1=0.828 format=1.000 reward_std=0.014 lr=3.41e-07 grad_norm=14.120 name=samplenew3_00025179
+step=68/10000 loss=0.0000 reward=0.933 ew_f1=0.933 format=1.000 reward_std=0.067 lr=3.45e-07 grad_norm=17.579 name=samplenew3_00076635
+step=69/10000 loss=0.0000 reward=0.768 ew_f1=0.768 format=1.000 reward_std=0.000 lr=3.48e-07 grad_norm=15.721 name=samplenew3_00060633
+step=70/10000 loss=0.0000 reward=0.153 ew_f1=0.153 format=1.000 reward_std=0.012 lr=3.52e-07 grad_norm=15.968 name=samplenew3_00102231
+step=71/10000 loss=-0.0000 reward=0.612 ew_f1=0.612 format=1.000 reward_std=0.029 lr=3.56e-07 grad_norm=17.028 name=samplenew3_00068024
+step=72/10000 loss=-0.0000 reward=0.233 ew_f1=0.233 format=0.750 reward_std=0.139 lr=3.59e-07 grad_norm=15.978 name=samplenew3_00069223
+step=73/10000 loss=0.0000 reward=0.000 ew_f1=0.000 format=1.000 reward_std=0.000 lr=3.63e-07 grad_norm=15.684 name=samplenew3_00107139
+step=74/10000 loss=0.0000 reward=0.313 ew_f1=0.313 format=1.000 reward_std=0.000 lr=3.66e-07 grad_norm=14.061 name=samplenew3_00097616
+step=75/10000 loss=-0.0000 reward=0.745 ew_f1=0.745 format=1.000 reward_std=0.052 lr=3.70e-07 grad_norm=17.751 name=samplenew3_00056323
+step=76/10000 loss=-0.0000 reward=0.142 ew_f1=0.142 format=1.000 reward_std=0.245 lr=3.74e-07 grad_norm=16.860 name=samplenew3_00027442
+step=77/10000 loss=0.0000 reward=0.433 ew_f1=0.433 format=1.000 reward_std=0.000 lr=3.77e-07 grad_norm=11.266 name=samplenew3_00115195
+step=78/10000 loss=0.0000 reward=0.425 ew_f1=0.425 format=0.750 reward_std=0.377 lr=3.81e-07 grad_norm=11.014 name=samplenew3_00028029
+step=79/10000 loss=0.0000 reward=0.000 ew_f1=0.000 format=1.000 reward_std=0.000 lr=3.84e-07 grad_norm=0.000 name=samplenew3_00003980
+step=80/10000 loss=0.0000 reward=0.683 ew_f1=0.683 format=1.000 reward_std=0.152 lr=3.88e-07 grad_norm=21.827 name=samplenew3_00100459
+step=81/10000 loss=-0.0000 reward=0.596 ew_f1=0.596 format=1.000 reward_std=0.080 lr=3.92e-07 grad_norm=15.814 name=samplenew3_00031124
+step=82/10000 loss=-0.0000 reward=0.667 ew_f1=0.667 format=1.000 reward_std=0.098 lr=3.95e-07 grad_norm=11.928 name=samplenew3_00075000
+step=83/10000 loss=0.0000 reward=0.215 ew_f1=0.215 format=1.000 reward_std=0.163 lr=3.99e-07 grad_norm=12.381 name=samplenew3_00009337
+step=84/10000 loss=-0.0000 reward=0.653 ew_f1=0.653 format=1.000 reward_std=0.045 lr=4.02e-07 grad_norm=6.734 name=samplenew3_00006958
+step=85/10000 loss=0.0000 reward=0.700 ew_f1=0.700 format=1.000 reward_std=0.047 lr=4.06e-07 grad_norm=11.396 name=samplenew3_00000797
+step=86/10000 loss=-0.0000 reward=0.300 ew_f1=0.300 format=1.000 reward_std=0.300 lr=4.10e-07 grad_norm=12.286 name=samplenew3_00106428
+step=87/10000 loss=0.0000 reward=0.381 ew_f1=0.381 format=1.000 reward_std=0.250 lr=4.13e-07 grad_norm=15.695 name=samplenew3_00078058
+step=88/10000 loss=0.0000 reward=0.867 ew_f1=0.867 format=1.000 reward_std=0.000 lr=4.17e-07 grad_norm=15.158 name=samplenew3_00022236
+step=89/10000 loss=-0.0000 reward=0.750 ew_f1=0.750 format=1.000 reward_std=0.152 lr=4.20e-07 grad_norm=12.239 name=samplenew3_00068088
+step=90/10000 loss=0.0000 reward=0.100 ew_f1=0.100 format=1.000 reward_std=0.000 lr=4.24e-07 grad_norm=11.180 name=samplenew3_00013663
+step=91/10000 loss=0.0000 reward=0.895 ew_f1=0.895 format=1.000 reward_std=0.079 lr=4.28e-07 grad_norm=14.628 name=samplenew3_00099830
+step=92/10000 loss=-0.0000 reward=0.450 ew_f1=0.450 format=0.500 reward_std=0.451 lr=4.31e-07 grad_norm=10.575 name=samplenew3_00024194
+step=93/10000 loss=-0.0000 reward=0.585 ew_f1=0.585 format=1.000 reward_std=0.149 lr=4.35e-07 grad_norm=14.215 name=samplenew3_00052093
+step=94/10000 loss=-0.0000 reward=0.310 ew_f1=0.310 format=1.000 reward_std=0.181 lr=4.38e-07 grad_norm=16.102 name=samplenew3_00106116
+step=95/10000 loss=-0.0000 reward=0.885 ew_f1=0.885 format=1.000 reward_std=0.061 lr=4.42e-07 grad_norm=13.852 name=samplenew3_00010209
+step=96/10000 loss=-0.0000 reward=0.575 ew_f1=0.575 format=1.000 reward_std=0.220 lr=4.46e-07 grad_norm=16.109 name=samplenew3_00109850
+step=97/10000 loss=0.0000 reward=0.728 ew_f1=0.728 format=1.000 reward_std=0.113 lr=4.49e-07 grad_norm=9.245 name=samplenew3_00094833
+step=98/10000 loss=0.0000 reward=0.493 ew_f1=0.493 format=1.000 reward_std=0.000 lr=4.53e-07 grad_norm=8.187 name=samplenew3_00098178
+step=99/10000 loss=0.0000 reward=0.564 ew_f1=0.564 format=1.000 reward_std=0.057 lr=4.56e-07 grad_norm=13.123 name=samplenew3_00104392
+step=100/10000 loss=0.0000 reward=0.460 ew_f1=0.460 format=1.000 reward_std=0.071 lr=4.60e-07 grad_norm=16.436 name=samplenew3_00003938
+step=101/10000 loss=-0.0000 reward=0.248 ew_f1=0.248 format=0.500 reward_std=0.265 lr=4.64e-07 grad_norm=13.353 name=samplenew3_00070961
+step=102/10000 loss=0.0000 reward=0.437 ew_f1=0.437 format=1.000 reward_std=0.239 lr=4.67e-07 grad_norm=15.818 name=samplenew3_00070720
+step=103/10000 loss=0.0000 reward=0.324 ew_f1=0.324 format=1.000 reward_std=0.265 lr=4.71e-07 grad_norm=20.205 name=samplenew3_00021317
+step=104/10000 loss=-0.0000 reward=0.530 ew_f1=0.530 format=1.000 reward_std=0.430 lr=4.74e-07 grad_norm=21.636 name=samplenew3_00102155
+step=105/10000 loss=-0.0000 reward=0.492 ew_f1=0.492 format=1.000 reward_std=0.078 lr=4.78e-07 grad_norm=8.888 name=samplenew3_00054122
+step=106/10000 loss=-0.0000 reward=0.277 ew_f1=0.277 format=1.000 reward_std=0.087 lr=4.82e-07 grad_norm=12.957 name=samplenew3_00036360
+step=107/10000 loss=0.0000 reward=0.693 ew_f1=0.693 format=1.000 reward_std=0.120 lr=4.85e-07 grad_norm=14.259 name=samplenew3_00089589
+step=108/10000 loss=0.0000 reward=0.200 ew_f1=0.200 format=1.000 reward_std=0.000 lr=4.89e-07 grad_norm=12.913 name=samplenew3_00046136
+step=109/10000 loss=0.0000 reward=0.585 ew_f1=0.585 format=1.000 reward_std=0.044 lr=4.92e-07 grad_norm=12.950 name=samplenew3_00091828
+step=110/10000 loss=0.0000 reward=0.515 ew_f1=0.515 format=1.000 reward_std=0.046 lr=4.96e-07 grad_norm=13.817 name=samplenew3_00005669
+step=111/10000 loss=0.0000 reward=0.855 ew_f1=0.855 format=1.000 reward_std=0.020 lr=5.00e-07 grad_norm=15.485 name=samplenew3_00027081
+step=112/10000 loss=-0.0000 reward=0.788 ew_f1=0.788 format=1.000 reward_std=0.043 lr=5.03e-07 grad_norm=19.964 name=samplenew3_00097953
+step=113/10000 loss=0.0000 reward=0.878 ew_f1=0.878 format=1.000 reward_std=0.051 lr=5.07e-07 grad_norm=15.413 name=samplenew3_00080790
+step=114/10000 loss=-0.0000 reward=0.165 ew_f1=0.165 format=0.750 reward_std=0.121 lr=5.10e-07 grad_norm=19.266 name=samplenew3_00044698
+step=115/10000 loss=0.0000 reward=0.538 ew_f1=0.538 format=1.000 reward_std=0.050 lr=5.14e-07 grad_norm=17.773 name=samplenew3_00081807
+step=116/10000 loss=0.0000 reward=0.000 ew_f1=0.000 format=1.000 reward_std=0.000 lr=5.18e-07 grad_norm=0.000 name=samplenew3_00057668
+step=117/10000 loss=0.0000 reward=0.328 ew_f1=0.328 format=0.500 reward_std=0.298 lr=5.21e-07 grad_norm=15.324 name=samplenew3_00052345
+step=118/10000 loss=0.0000 reward=0.593 ew_f1=0.593 format=1.000 reward_std=0.033 lr=5.25e-07 grad_norm=9.796 name=samplenew3_00042825
+step=119/10000 loss=-0.0000 reward=0.217 ew_f1=0.217 format=1.000 reward_std=0.029 lr=5.28e-07 grad_norm=19.338 name=samplenew3_00024221
+step=120/10000 loss=-0.0000 reward=0.800 ew_f1=0.800 format=1.000 reward_std=0.082 lr=5.32e-07 grad_norm=9.312 name=samplenew3_00027084
+step=121/10000 loss=0.0000 reward=0.400 ew_f1=0.400 format=1.000 reward_std=0.000 lr=5.36e-07 grad_norm=10.719 name=samplenew3_00038337
+step=122/10000 loss=0.0000 reward=0.557 ew_f1=0.557 format=1.000 reward_std=0.023 lr=5.39e-07 grad_norm=12.533 name=samplenew3_00101467
+step=123/10000 loss=0.0000 reward=0.840 ew_f1=0.840 format=1.000 reward_std=0.000 lr=5.43e-07 grad_norm=11.672 name=samplenew3_00041261
+step=124/10000 loss=0.0000 reward=0.733 ew_f1=0.733 format=1.000 reward_std=0.000 lr=5.46e-07 grad_norm=8.780 name=samplenew3_00005548
+step=125/10000 loss=-0.0000 reward=0.477 ew_f1=0.477 format=1.000 reward_std=0.332 lr=5.50e-07 grad_norm=12.124 name=samplenew3_00034873
+step=126/10000 loss=0.0000 reward=0.475 ew_f1=0.475 format=1.000 reward_std=0.071 lr=5.54e-07 grad_norm=11.065 name=samplenew3_00028818
+step=127/10000 loss=0.0000 reward=0.615 ew_f1=0.615 format=1.000 reward_std=0.102 lr=5.57e-07 grad_norm=11.743 name=samplenew3_00062214
+step=128/10000 loss=0.0000 reward=0.483 ew_f1=0.483 format=1.000 reward_std=0.222 lr=5.61e-07 grad_norm=25.662 name=samplenew3_00040127
+step=129/10000 loss=0.0000 reward=0.627 ew_f1=0.627 format=1.000 reward_std=0.115 lr=5.64e-07 grad_norm=18.644 name=samplenew3_00073751
+step=130/10000 loss=-0.0000 reward=0.627 ew_f1=0.627 format=1.000 reward_std=0.133 lr=5.68e-07 grad_norm=13.039 name=samplenew3_00004427
+step=131/10000 loss=0.0000 reward=1.000 ew_f1=1.000 format=1.000 reward_std=0.000 lr=5.72e-07 grad_norm=15.282 name=samplenew3_00039837
+step=132/10000 loss=0.0000 reward=0.747 ew_f1=0.747 format=1.000 reward_std=0.000 lr=5.75e-07 grad_norm=8.991 name=samplenew3_00022772
+step=133/10000 loss=0.0000 reward=0.723 ew_f1=0.723 format=1.000 reward_std=0.110 lr=5.79e-07 grad_norm=15.122 name=samplenew3_00047972
+step=134/10000 loss=0.0000 reward=0.740 ew_f1=0.740 format=1.000 reward_std=0.105 lr=5.82e-07 grad_norm=17.688 name=samplenew3_00060798
+step=135/10000 loss=0.0000 reward=0.747 ew_f1=0.747 format=1.000 reward_std=0.147 lr=5.86e-07 grad_norm=20.812 name=samplenew3_00025239
+step=136/10000 loss=-0.0000 reward=0.567 ew_f1=0.567 format=1.000 reward_std=0.393 lr=5.90e-07 grad_norm=14.373 name=samplenew3_00024402
+step=137/10000 loss=-0.0000 reward=0.585 ew_f1=0.585 format=1.000 reward_std=0.124 lr=5.93e-07 grad_norm=15.483 name=samplenew3_00036531
+step=138/10000 loss=0.0000 reward=0.580 ew_f1=0.580 format=1.000 reward_std=0.000 lr=5.97e-07 grad_norm=14.553 name=samplenew3_00017889
+step=139/10000 loss=-0.0000 reward=0.367 ew_f1=0.367 format=1.000 reward_std=0.115 lr=6.00e-07 grad_norm=15.681 name=samplenew3_00012852
+step=140/10000 loss=0.0000 reward=0.720 ew_f1=0.720 format=1.000 reward_std=0.085 lr=6.04e-07 grad_norm=10.387 name=samplenew3_00075123
+step=141/10000 loss=-0.0000 reward=0.457 ew_f1=0.457 format=1.000 reward_std=0.071 lr=6.08e-07 grad_norm=15.639 name=samplenew3_00058796
+step=142/10000 loss=-0.0000 reward=0.590 ew_f1=0.590 format=1.000 reward_std=0.138 lr=6.11e-07 grad_norm=7.983 name=samplenew3_00052705
+step=143/10000 loss=0.0000 reward=0.920 ew_f1=0.920 format=1.000 reward_std=0.000 lr=6.15e-07 grad_norm=11.414 name=samplenew3_00061514
+step=144/10000 loss=0.0000 reward=0.592 ew_f1=0.592 format=1.000 reward_std=0.306 lr=6.18e-07 grad_norm=10.870 name=samplenew3_00023852
+step=145/10000 loss=-0.0000 reward=0.395 ew_f1=0.395 format=1.000 reward_std=0.130 lr=6.22e-07 grad_norm=15.792 name=samplenew3_00056132
+step=146/10000 loss=0.0000 reward=0.681 ew_f1=0.681 format=1.000 reward_std=0.077 lr=6.26e-07 grad_norm=23.420 name=samplenew3_00086334
+step=147/10000 loss=-0.0000 reward=0.528 ew_f1=0.528 format=1.000 reward_std=0.081 lr=6.29e-07 grad_norm=19.778 name=samplenew3_00019325
+step=148/10000 loss=0.0000 reward=0.712 ew_f1=0.712 format=1.000 reward_std=0.154 lr=6.33e-07 grad_norm=13.688 name=samplenew3_00071103
+step=149/10000 loss=-0.0000 reward=0.652 ew_f1=0.652 format=1.000 reward_std=0.055 lr=6.36e-07 grad_norm=11.584 name=samplenew3_00036995
+step=150/10000 loss=0.0000 reward=0.160 ew_f1=0.160 format=1.000 reward_std=0.000 lr=6.40e-07 grad_norm=15.962 name=samplenew3_00018652
+step=151/10000 loss=0.0000 reward=0.060 ew_f1=0.060 format=1.000 reward_std=0.035 lr=6.44e-07 grad_norm=18.713 name=samplenew3_00090828
+step=152/10000 loss=0.0000 reward=0.267 ew_f1=0.267 format=1.000 reward_std=0.000 lr=6.47e-07 grad_norm=11.465 name=samplenew3_00035918
+step=153/10000 loss=0.0000 reward=0.595 ew_f1=0.595 format=1.000 reward_std=0.112 lr=6.51e-07 grad_norm=17.118 name=samplenew3_00005089
+step=154/10000 loss=-0.0000 reward=0.080 ew_f1=0.080 format=1.000 reward_std=0.080 lr=6.54e-07 grad_norm=35.828 name=samplenew3_00030450
+step=155/10000 loss=-0.0000 reward=0.025 ew_f1=0.025 format=1.000 reward_std=0.043 lr=6.58e-07 grad_norm=16.539 name=samplenew3_00096934
+step=156/10000 loss=0.0000 reward=0.730 ew_f1=0.730 format=1.000 reward_std=0.028 lr=6.62e-07 grad_norm=13.158 name=samplenew3_00044602
+step=157/10000 loss=0.0000 reward=0.858 ew_f1=0.858 format=1.000 reward_std=0.014 lr=6.65e-07 grad_norm=11.957 name=samplenew3_00083815
+step=158/10000 loss=0.0000 reward=0.597 ew_f1=0.597 format=1.000 reward_std=0.049 lr=6.69e-07 grad_norm=17.143 name=samplenew3_00110558
+step=159/10000 loss=-0.0000 reward=0.227 ew_f1=0.227 format=0.750 reward_std=0.168 lr=6.72e-07 grad_norm=11.716 name=samplenew3_00109303
+step=160/10000 loss=0.0000 reward=0.802 ew_f1=0.802 format=1.000 reward_std=0.053 lr=6.76e-07 grad_norm=12.842 name=samplenew3_00097066
+step=161/10000 loss=0.0000 reward=0.440 ew_f1=0.440 format=1.000 reward_std=0.000 lr=6.80e-07 grad_norm=12.221 name=samplenew3_00016813
+step=162/10000 loss=-0.0000 reward=0.458 ew_f1=0.458 format=1.000 reward_std=0.078 lr=6.83e-07 grad_norm=15.769 name=samplenew3_00033333
+step=163/10000 loss=0.0000 reward=0.563 ew_f1=0.563 format=1.000 reward_std=0.087 lr=6.87e-07 grad_norm=13.907 name=samplenew3_00009615
+step=164/10000 loss=-0.0000 reward=0.547 ew_f1=0.547 format=1.000 reward_std=0.092 lr=6.90e-07 grad_norm=8.614 name=samplenew3_00094406
+step=165/10000 loss=-0.0000 reward=0.375 ew_f1=0.375 format=1.000 reward_std=0.049 lr=6.94e-07 grad_norm=10.082 name=samplenew3_00075983
+step=166/10000 loss=0.0000 reward=0.672 ew_f1=0.672 format=1.000 reward_std=0.134 lr=6.98e-07 grad_norm=7.633 name=samplenew3_00095985
+step=167/10000 loss=-0.0000 reward=0.294 ew_f1=0.294 format=1.000 reward_std=0.199 lr=7.01e-07 grad_norm=9.422 name=samplenew3_00036449
