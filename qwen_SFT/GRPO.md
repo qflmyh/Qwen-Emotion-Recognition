@@ -6,38 +6,41 @@ Qwen2.5-Omni 3B model. It starts from the final SFT adapter at
 SFT audio/video emotion adapters trainable together with the Thinker LoRA.
 The audio tower and visual tower remain frozen.
 
-The dataset is MER2025-OV: a CSV with `name,openset` labels, paired with the
-audio WAV and either the cached eight-frame NPZ or the original MP4 under
-`/mnt/share/dataset/MER2025/mer2025`. The loader first checks a local
-`mer2025ov1000-emotion.csv`/`track2_train_mer2025ov1000.csv`, then uses the
-released CSV under `AffectGPT-RL/dataset/`.
+The dataset is a deterministic 1,000-row subset of the filtered
+`track3_train_mercaptionplus_rewrite_filtered.audit.csv`, restricted to rows
+with both visual and audio cues, a matching open-vocabulary label, and usable
+audio/video files. Labels are loaded from
+`AffectGPT-RL/dataset/mercaptionplus-emotion.csv`.
 
-For every prompt, four completions are sampled. The reward is the official
-emotion-wheel level-1 macro F1 averaged over the five wheels. A malformed
-answer receives zero accuracy reward. GRPO prompts request only
-`<answer>label1, label2, ...</answer>`; reasoning text is omitted because the
-active reward scores only the final emotion labels. The released P3 length penalty is
-applied when the predicted label count is larger than the gold count:
+For every prompt, four completions are sampled. The answer reward is the
+official emotion-wheel level-1 macro F1 averaged over the five wheels. A
+malformed answer receives zero accuracy reward. Completions use
+`<think>...</think><answer>label1, label2, ...</answer>`; the complete think
+text is scored separately against the visual and audio cue references with the
+OPPO-style embedding coverage reward. The released P3 length penalty is applied
+when the predicted label count is larger than the gold count:
 
 `EW_F1 * log(number of gold labels) / log(number of predicted labels)`.
 
-The default `format_weight=0` matches `formatbeta=0` in the released config;
-answer-only format correctness is logged but does not change the reward. The group rewards
-are standardized to advantages and optimized with the reference-free surrogate
-`-mean(exp(logp - stop_gradient(logp)) * advantage)` over completion tokens.
-There is no reference model, KL term, PPO old-policy clipping, or separate
-ROUGE/reason reward. This is the same simplified objective used by the
-released `affectgpt_r1_noref_ovlabel4` implementation.
+There is no standalone format bonus. The total reward is
+`R_answer + 0.5 * (R_visual + R_audio) / 2`. Group rewards are standardized
+to advantages. Following OPPO, the optimizer now uses a frozen SFT reference
+LoRA adapter with `beta=0.04` for the reference-policy KL term and
+`epsilon=0.2` for PPO/GRPO ratio clipping. The audio/video emotion adapters
+remain trainable; the reference shares the same base backbone. As in OPPO's
+configured `num_iterations=1`, each sampled group receives one optimizer
+update, so the old-policy ratio starts at 1 and epsilon clipping is present in
+the objective but does not constrain that single on-policy update. The KL term
+against the SFT reference remains active.
 
-The 3B project configuration retains the core released settings where they
-remain useful: `num_generations=4`, `max_new_tokens=96` for answer-only
+The 3B project configuration retains the core settings where they remain
+useful: `num_generations=4`, `max_new_tokens=256` for think-plus-answer
 completions, `learning_rate=1e-5`, `warmup_lr=1e-6`, `weight_decay=0.05`, P3
-length penalty, and `format_weight=0`. It uses synchronous data parallelism on
-physical GPUs 2 and 3. Each rank processes one distinct sample and samples four
-completions; gradients are synchronized before each optimizer update. For
-1,000 rows, this gives 500 global updates per epoch. The run uses 10,000 global
-updates (20 passes) and 250 warmup updates, shortening the released 60,000-step
-schedule while limiting repeated optimization on the small dataset. The
+length penalty, `beta=0.04`, and `epsilon=0.2`. The single-GPU run uses
+physical GPU 3 and samples four completions per update. For 1,000 rows, this gives
+1,000 updates per epoch on one GPU. The run uses 20,000 updates (20 passes) and
+250 warmup updates, shortening the released 60,000-step schedule while limiting
+repeated optimization on the small dataset. The
 scheduler then holds the configured minimum `1e-5`. Checkpoints are written
 every 1,000 global steps and to `checkpoint-final`.
 

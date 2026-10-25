@@ -17,59 +17,66 @@ from affect_reward import reward_batch
 MODEL = "/mnt/guest/model/Qwen2.5-Omni-3B"
 SFT_ADAPTER = "/mnt/guest/project/qwen_demo/qwen_SFT/output/sft_20261019_gpu2_3_sdpa_cached/checkpoint-final"
 DATA_ROOT = "/mnt/share/dataset/MER2025/mer2025"
-RL_LABELS = "/mnt/guest/source_code/AffectGPT-master/AffectGPT-master/AffectGPT-RL/dataset/mer2025ov1000-emotion.csv"
-OUTPUT = "/mnt/guest/project/qwen_demo/qwen_SFT/grpo_output"
+CLUE_AUDIT = "/mnt/guest/dataset/mer2025_rewrite_clue/track3_train_mercaptionplus_rewrite_filtered.audit.csv"
+EMOTION_LABELS = "/mnt/guest/source_code/AffectGPT-master/AffectGPT-master/AffectGPT-RL/dataset/mercaptionplus-emotion.csv"
+OUTPUT = "/mnt/guest/project/qwen_demo/qwen_SFT/grpo_output_qwen_grpo_oppo_gpu3"
 SYSTEM = ("You are Qwen, a virtual human developed by the Qwen Team, Alibaba Group, "
           "capable of perceiving auditory and visual inputs, as well as generating text and speech.")
 QUESTION = ("Please recognize all possible emotional states of the character using the "
             "facial expressions, body movements, tone, subtitle content, and other "
-            "audiovisual cues. Output only the final open-vocabulary emotion labels in "
-            "exactly this format: <answer>label1, label2, ...</answer>. Do not include "
-            "reasoning or any other text.")
+            "audiovisual cues. Return exactly this structure: "
+            "<think>briefly explain the relevant visual and vocal evidence and how "
+            "the audiovisual cues support the emotion</think>"
+            "<answer>label1, label2, ...</answer>. Keep the reasoning concise and do not "
+            "invent cues that are not present.")
 
 
 class MER2025OV:
-    """The 1,000 MER2025-OV examples used by AffectGPT-RL (not Track 3 reasons)."""
-    def __init__(self, root, annotation_file, limit=0):
+    """Random paired-clue subset with Track-2 open-vocabulary emotion labels."""
+    def __init__(self, root, annotation_file, label_file, sample_size=1000, seed=42, limit=0):
         root = Path(root)
-        requested = Path(annotation_file) if annotation_file else None
-        candidates = [
-            requested,
-            root / "mer2025ov1000-emotion.csv",
-            root / "track2_train_mer2025ov1000.csv",
-            Path(RL_LABELS),
-        ]
-        annotation_file = next((path for path in candidates if path and path.is_file()), None)
-        if annotation_file is None:
-            raise FileNotFoundError("No MER2025-OV label CSV found. Checked: "
-                                    + ", ".join(str(path) for path in candidates if path))
+        annotation_file = Path(annotation_file)
+        label_file = Path(label_file)
+        if not annotation_file.is_file():
+            raise FileNotFoundError(f"Cue audit CSV not found: {annotation_file}")
+        if not label_file.is_file():
+            raise FileNotFoundError(f"Emotion label CSV not found: {label_file}")
+        with label_file.open(encoding="utf-8-sig", newline="") as handle:
+            labels_by_name = {row["name"]: (row.get("openset") or "").strip()
+                              for row in csv.DictReader(handle)}
         subtitles = {}
         subtitle_file = root / "subtitle_chieng.csv"
         if subtitle_file.exists():
-            with subtitle_file.open(encoding="utf-8", newline="") as handle:
+            with subtitle_file.open(encoding="utf-8-sig", newline="") as handle:
                 subtitles = {r["name"]: (r.get("english") or "").strip()
                              for r in csv.DictReader(handle)}
-        self.rows = []
-        with annotation_file.open(encoding="utf-8", newline="") as handle:
+        candidates = []
+        with annotation_file.open(encoding="utf-8-sig", newline="") as handle:
             for row in csv.DictReader(handle):
                 name = row["name"]
-                labels = next((str(row.get(key) or "").strip()
-                               for key in ("openset", "label", "emotion", "emotions")
-                               if row.get(key)), "")
+                visual_cues = (row.get("filtered_visual_cues") or "").strip()
+                audio_cues = (row.get("filtered_audio_cues") or "").strip()
+                labels = labels_by_name.get(name, "")
                 audio = root / "audio" / f"{name}.wav"
                 frames = root / "video" / "sample8frame" / f"{name}.npz"
                 video = root / "video" / f"{name}.mp4"
-                if audio.is_file() and (video.is_file() or frames.is_file()) and labels:
-                    self.rows.append({
+                # Select only samples with both audited modalities and a gold label.
+                if (visual_cues and audio_cues and labels and audio.is_file()
+                        and (video.is_file() or frames.is_file())):
+                    candidates.append({
                         "name": name, "labels": labels, "frames": frames,
                         "video": video, "subtitle": subtitles.get(name, ""), "audio": audio,
+                        "visual_cues": visual_cues, "audio_cues": audio_cues,
                     })
-                    if limit and len(self.rows) >= limit:
-                        break
-        if not self.rows:
-            raise ValueError(f"No usable MER2025-OV rows found in {annotation_file}; "
-                             "expected columns name,openset and matching audio/video files")
-        print(f"Loaded MER2025-OV rows={len(self.rows)} labels={annotation_file}", flush=True)
+        if sample_size <= 0:
+            raise ValueError("sample_size must be positive")
+        if len(candidates) < sample_size:
+            raise ValueError(f"Need {sample_size} paired-cue rows, found {len(candidates)}")
+        self.rows = random.Random(seed).sample(candidates, sample_size)
+        if limit:
+            self.rows = self.rows[:limit]
+        print(f"Loaded paired-cue rows={len(self.rows)} from {len(candidates)} eligible; "
+              f"labels={label_file}, clues={annotation_file}, seed={seed}", flush=True)
 
     def __len__(self):
         return len(self.rows)
@@ -93,6 +100,14 @@ class MER2025OV:
         row["audio"] = str(row["audio"])
         row["video"] = str(row["video"])
         return row
+
+    def write_manifest(self, path):
+        """Persist the exact deterministic sample selection for reproducibility."""
+        fields = ["name", "labels", "visual_cues", "audio_cues"]
+        with Path(path).open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fields)
+            writer.writeheader()
+            writer.writerows({key: row[key] for key in fields} for row in self.rows)
 
 
 def repeat_batch(inputs, count):
@@ -128,24 +143,30 @@ def parse_args():
     parser.add_argument("--model", default=MODEL)
     parser.add_argument("--sft_adapter", default=SFT_ADAPTER)
     parser.add_argument("--data_root", default=DATA_ROOT)
-    parser.add_argument("--annotation_file", default="",
-                        help="AffectGPT-RL MER2025-OV label CSV (columns: name,openset)")
+    parser.add_argument("--annotation_file", default=CLUE_AUDIT,
+                        help="Filtered cue audit CSV (name, filtered_visual_cues, filtered_audio_cues)")
+    parser.add_argument("--label_file", default=EMOTION_LABELS,
+                        help="MERCaptionPlus emotion labels CSV (name, openset)")
     parser.add_argument("--output_dir", default=OUTPUT)
     parser.add_argument("--attn_impl", choices=["sdpa", "eager", "flash_attention_2"], default="sdpa")
     parser.add_argument("--num_generations", type=int, default=4)
-    parser.add_argument("--max_new_tokens", type=int, default=96)
+    parser.add_argument("--max_new_tokens", type=int, default=256)
     parser.add_argument("--max_steps", type=int, default=10000,
-                        help="20 epochs x 500 synchronized updates/epoch on two ranks")
+                        help="Total optimizer updates; use 20,000 for 20 epochs on one rank")
     parser.add_argument("--steps_per_epoch", type=int, default=500,
-                        help="Global updates per epoch; 1,000 rows / 2 ranks = 500")
+                        help="Updates per epoch; 1,000 rows on one rank = 1,000")
     parser.add_argument("--learning_rate", type=float, default=1e-5)
     parser.add_argument("--warmup_steps", type=int, default=250)
     parser.add_argument("--warmup_lr", type=float, default=1e-6)
     parser.add_argument("--min_learning_rate", type=float, default=1e-5)
     parser.add_argument("--weight_decay", type=float, default=0.05)
     parser.add_argument("--length_penalty", choices=["p3", "none"], default="p3")
-    parser.add_argument("--format_weight", type=float, default=0.0,
-                        help="AffectGPT-RL formatbeta; released configuration sets 0")
+    parser.add_argument("--clue_weight", type=float, default=0.5,
+                        help="Weight for the mean of OPPO-style video/audio clue rewards")
+    parser.add_argument("--beta", type=float, default=0.04,
+                        help="KL coefficient against the frozen SFT reference adapter")
+    parser.add_argument("--epsilon", type=float, default=0.2,
+                        help="PPO/GRPO probability-ratio clipping range")
     parser.add_argument("--temperature", type=float, default=0.8)
     parser.add_argument("--top_p", type=float, default=0.95)
     parser.add_argument("--max_grad_norm", type=float, default=1.0)
@@ -153,7 +174,10 @@ def parse_args():
     parser.add_argument("--save_steps", type=int, default=1000)
     parser.add_argument("--limit", type=int, default=0, help="Use first N samples for smoke tests")
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--sample_size", type=int, default=1000)
     parser.add_argument("--resume_from_checkpoint", default=None)
+    parser.add_argument("--initial_step", type=int, default=0,
+                        help="Global step already completed when continuing from an adapter checkpoint")
     return parser.parse_args()
 
 
@@ -182,7 +206,8 @@ def main():
     from train_lora import (adapter_owner, install_emotion_adapters,
                             load_emotion_adapters, save_emotion_adapters)
 
-    dataset = MER2025OV(args.data_root, args.annotation_file, args.limit)
+    dataset = MER2025OV(args.data_root, args.annotation_file, args.label_file,
+                        sample_size=args.sample_size, seed=args.seed, limit=args.limit)
     if distributed and len(dataset) % world_size != 0:
         raise ValueError(f"Dataset size {len(dataset)} must divide evenly across {world_size} ranks")
     local_rows = len(dataset) // world_size
@@ -198,6 +223,13 @@ def main():
     thinker = PeftModel.from_pretrained(
         model.thinker, args.resume_from_checkpoint or args.sft_adapter, is_trainable=True)
     thinker.set_adapter("default")
+    # Keep a frozen copy of the SFT LoRA adapter in the same base model.  This
+    # avoids loading a second 3B backbone while providing the reference policy
+    # required by OPPO's beta KL term.
+    if args.beta > 0:
+        reference_path = args.sft_adapter
+        thinker.load_adapter(reference_path, adapter_name="reference", is_trainable=False)
+        thinker.set_adapter("default")
     for config in thinker.peft_config.values():
         config.base_model_name_or_path = args.model
     model.thinker = thinker
@@ -235,16 +267,21 @@ def main():
     output_dir = Path(args.output_dir)
     if rank == 0:
         output_dir.mkdir(parents=True, exist_ok=True)
+        dataset.write_manifest(output_dir / "selected_samples.csv")
     if distributed:
         dist.barrier()
     tokenizer = processor.tokenizer
-    for step in range(1, args.max_steps + 1):
+    if not 0 <= args.initial_step < args.max_steps:
+        raise ValueError("initial_step must be non-negative and less than max_steps")
+    for step in range(args.initial_step + 1, args.max_steps + 1):
         within_epoch = (step - 1) % args.steps_per_epoch
         if within_epoch == 0:
             global_order = list(range(len(dataset)))
             random.Random(args.seed + (step - 1) // args.steps_per_epoch).shuffle(global_order)
             sample_order = global_order[rank::world_size]
         row = dataset[sample_order[within_epoch]]
+        # Keep the audited reference clues out of the model input: they are
+        # reward targets, and exposing them would make the clue reward trivial.
         user_text = f"<subtitle>{row['subtitle']}</subtitle>. {QUESTION}"
         conversation = [{"role": "system", "content": [{"type": "text", "text": SYSTEM}]},
                         {"role": "user", "content": [
@@ -272,21 +309,56 @@ def main():
         completion_ids = generated[:, prompt_length:]
         mask = completion_mask(completion_ids, tokenizer)
         completions = tokenizer.batch_decode(completion_ids, skip_special_tokens=True)
-        reward_items = reward_batch(completions, row["labels"],
-                                    length_penalty=args.length_penalty == "p3",
-                                    format_weight=args.format_weight)
+        reward_items = reward_batch(
+            completions, row["labels"], visual_cues=row["visual_cues"],
+            audio_cues=row["audio_cues"], length_penalty=args.length_penalty == "p3",
+            clue_weight=args.clue_weight)
         rewards = torch.tensor([item[0] for item in reward_items], device=device, dtype=torch.float32)
         accuracy_rewards = torch.tensor([item[1] for item in reward_items], device=device, dtype=torch.float32)
-        format_rewards = torch.tensor([item[2] for item in reward_items], device=device, dtype=torch.float32)
+        video_rewards = torch.tensor([item[2] for item in reward_items], device=device, dtype=torch.float32)
+        audio_rewards = torch.tensor([item[3] for item in reward_items], device=device, dtype=torch.float32)
         advantages = (rewards - rewards.mean()) / (rewards.std(unbiased=True) + 1e-4)
+
+        # Save the token log-probabilities under the policy that generated the
+        # samples.  They are the old-policy denominator for PPO clipping.
+        thinker.eval()
+        with torch.no_grad():
+            old_log_probs = token_log_probs(train_thinker, generated, prompt_length,
+                                             inputs, mask).detach()
+            reference_log_probs = None
+            if args.beta > 0:
+                thinker.set_adapter("reference")
+                reference_log_probs = token_log_probs(
+                    train_thinker, generated, prompt_length, inputs, mask).detach()
+                thinker.set_adapter("default")
 
         thinker.train()
         optimizer.zero_grad(set_to_none=True)
         current = token_log_probs(train_thinker, generated, prompt_length, inputs, mask)
-        # Released AffectGPT-RL uses a reference-free REINFORCE/GRPO surrogate:
-        # no old-policy clipping and no KL term (beta=0).
-        per_token_surrogate = torch.exp(current - current.detach()) * advantages.unsqueeze(1)
-        per_sample_loss = -(per_token_surrogate * mask).sum(dim=1) / mask.sum(dim=1).clamp_min(1)
+        log_ratio = (current - old_log_probs).clamp(-20, 20)
+        ratio = log_ratio.exp()
+        clipped_ratio = ratio.clamp(1.0 - args.epsilon, 1.0 + args.epsilon)
+        policy_objective = torch.minimum(
+            ratio * advantages.unsqueeze(1),
+            clipped_ratio * advantages.unsqueeze(1))
+
+        # Standard GRPO KL estimate used by Open-R1/OPPO:
+        # exp(log pi_ref - log pi) - (log pi_ref - log pi) - 1.
+        if reference_log_probs is not None:
+            log_ref_ratio = (reference_log_probs - current).clamp(-20, 20)
+            kl = log_ref_ratio.exp() - log_ref_ratio - 1.0
+        else:
+            kl = torch.zeros_like(current)
+        # Match OPPO's beta schedule: start at beta, decay linearly to 25%
+        # by the halfway point, then keep that floor for the second half.
+        if args.beta > 0:
+            half_steps = max(args.max_steps / 2.0, 1.0)
+            effective_beta = (args.beta * 0.25 if step > half_steps else
+                              args.beta * (1.0 - 0.75 * step / half_steps))
+        else:
+            effective_beta = 0.0
+        token_objective = policy_objective - effective_beta * kl
+        per_sample_loss = -(token_objective * mask).sum(dim=1) / mask.sum(dim=1).clamp_min(1)
         loss = per_sample_loss.mean()
         loss.backward()
         grad_norm = torch.nn.utils.clip_grad_norm_(trainable, args.max_grad_norm)
@@ -296,7 +368,10 @@ def main():
         if rank == 0 and step % args.log_steps == 0:
             print(f"step={step}/{args.max_steps} loss={loss.item():.4f} "
                   f"reward={rewards.mean().item():.3f} ew_f1={accuracy_rewards.mean().item():.3f} "
-                  f"format={format_rewards.mean().item():.3f} reward_std={rewards.std(unbiased=False).item():.3f} "
+                  f"video_clue={video_rewards.mean().item():.3f} audio_clue={audio_rewards.mean().item():.3f} "
+                  f"kl={(kl * mask).sum().item() / mask.sum().clamp_min(1).item():.4f} "
+                  f"beta={effective_beta:.4f} "
+                  f"reward_std={rewards.std(unbiased=False).item():.3f} "
                   f"lr={scheduler.get_last_lr()[0]:.2e} grad_norm={float(grad_norm):.3f} "
                   f"name={row['name']}", flush=True)
             if step <= 3:

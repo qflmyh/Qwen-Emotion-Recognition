@@ -1,6 +1,7 @@
 # 训练产物：checkpoint、日志、图片（173M，可重新训练生成）
 qwen_SFT/output/
 qwen_SFT/grpo_output/
+qwen_SFT/grpo_output_*/
 qwen_SFT/grpo_output*.log
 qwen_SFT/mer_unibench_eval*.log
 qwen_SFT/mer_unibench_eval/
