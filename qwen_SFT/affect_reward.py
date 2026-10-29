@@ -25,6 +25,26 @@ def extract_answer(text: str) -> str:
     return match.group(1).strip() if match else ""
 
 
+def extract_reflection_answer(text: str) -> str:
+    """Extract the first answer body from a continuation after an answer prompt."""
+    answer = extract_answer(text)
+    if answer:
+        return answer
+    body = re.split(r"</answer>", text or "", maxsplit=1, flags=re.IGNORECASE)[0]
+    body = re.split(r"\b(?:Human|Assistant):", body, maxsplit=1, flags=re.IGNORECASE)[0]
+    return body.strip().strip("` \t\r\n")
+
+
+def extract_modality_cues(text: str) -> str:
+    """Return the complete unsegmented think text for one reflection pass.
+
+    qwen-grpo-oppo does not require explicit audio/video tags. The prompt asks
+    the model to describe both visual and vocal evidence inside one think span.
+    """
+    match = THINK_RE.search(text or "")
+    return match.group(1).strip() if match else ""
+
+
 def strict_format(text: str) -> bool:
     """Return whether a completion contains exactly one answer-only tag pair."""
     return bool(re.fullmatch(
@@ -97,32 +117,42 @@ def wheel_f1(gold_labels: str | list[str], predicted_labels: str | list[str]) ->
     return float(score)
 
 
-def reward_completion(text: str, gold_labels: str | list[str], *, length_penalty: bool = True,
-                      format_weight: float = 0.0) -> tuple[float, float, float]:
-    """Return ``(total, accuracy, format)`` for one generated completion.
-
-    The released config sets ``formatbeta=0``; the format value is reported
-    for diagnostics but does not affect the default total reward.  P3 is the
-    released log penalty applied only when the prediction contains more labels
-    than the reference.
-    """
+def reward_completion(text: str, gold_labels: str | list[str], *,
+                      reflection_labels: str | list[str] | None = None,
+                      length_penalty: bool = True, reflection_weight: float = 0.5
+                      ) -> tuple[float, float, float]:
+    """Return ``(total, answer_accuracy, reflection_consistency)``."""
     answer = extract_answer(text)
-    fmt = 1.0 if strict_format(text) else 0.0
     if not answer:
-        return format_weight * fmt, 0.0, fmt
-    predicted = split_labels(answer)
+        accuracy = 0.0
+    else:
+        predicted = split_labels(answer)
+        gold = split_labels(gold_labels) if isinstance(gold_labels, str) else list(gold_labels)
+        accuracy = wheel_f1(gold, predicted)
+        if length_penalty and len(predicted) > len(gold) and len(gold) > 0:
+            import math
+            accuracy *= math.log(len(gold)) / math.log(len(predicted))
     gold = split_labels(gold_labels) if isinstance(gold_labels, str) else list(gold_labels)
-    accuracy = wheel_f1(gold, predicted)
-    if length_penalty and len(predicted) > len(gold) and len(gold) > 0:
-        import math
-        accuracy *= math.log(len(gold)) / math.log(len(predicted))
-    total = accuracy + format_weight * fmt
-    return float(total), float(accuracy), fmt
+    reflection = 0.0
+    if reflection_labels:
+        reflected = (split_labels(reflection_labels) if isinstance(reflection_labels, str)
+                     else list(reflection_labels))
+        if reflected:
+            reflection = wheel_f1(gold, reflected)
+    total = accuracy + reflection_weight * reflection
+    return float(total), float(accuracy), float(reflection)
 
 
 def reward_batch(completions: list[str], gold_labels: str | list[str], *,
-                 length_penalty: bool = True, format_weight: float = 0.0):
-    values = [reward_completion(item, gold_labels, length_penalty=length_penalty,
-                                format_weight=format_weight) for item in completions]
+                 reflection_labels: list[str] | None = None,
+                 length_penalty: bool = True, reflection_weight: float = 0.5):
+    if reflection_labels is None:
+        reflection_labels = [""] * len(completions)
+    if len(reflection_labels) != len(completions):
+        raise ValueError("reflection_labels must have one item per completion")
+    values = [reward_completion(item, gold_labels, reflection_labels=reflection,
+                                length_penalty=length_penalty,
+                                reflection_weight=reflection_weight)
+              for item, reflection in zip(completions, reflection_labels)]
     return values
 
