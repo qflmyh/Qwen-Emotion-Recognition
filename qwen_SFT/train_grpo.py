@@ -161,6 +161,8 @@ def parse_args():
     parser.add_argument("--length_penalty", choices=["p3", "none"], default="p3")
     parser.add_argument("--reflection_weight", type=float, default=0.5,
                         help="Weight for combined audio/video reflection Emotion Wheel F1")
+    parser.add_argument("--consistency_weight", type=float, default=0.2,
+                        help="Weight for answer/reflection emotion-wheel consistency F1")
     parser.add_argument("--reflection_max_new_tokens", type=int, default=64)
     parser.add_argument("--beta", type=float, default=0.04,
                         help="KL coefficient against the frozen SFT reference adapter")
@@ -334,10 +336,12 @@ def main():
         reward_items = reward_batch(
             completions, row["labels"], reflection_labels=reflection_labels,
             length_penalty=args.length_penalty == "p3",
-            reflection_weight=args.reflection_weight)
+            reflection_weight=args.reflection_weight,
+            consistency_weight=args.consistency_weight)
         rewards = torch.tensor([item[0] for item in reward_items], device=device, dtype=torch.float32)
         accuracy_rewards = torch.tensor([item[1] for item in reward_items], device=device, dtype=torch.float32)
         reflection_rewards = torch.tensor([item[2] for item in reward_items], device=device, dtype=torch.float32)
+        consistency_rewards = torch.tensor([item[3] for item in reward_items], device=device, dtype=torch.float32)
         advantages = (rewards - rewards.mean()) / (rewards.std(unbiased=True) + 1e-4)
 
         # Record token log probabilities under the rollout policy and the fixed
@@ -385,7 +389,10 @@ def main():
             print(f"step={step}/{args.max_steps} loss={loss.item():.4f} "
                   f"reward={rewards.mean().item():.3f} ew_f1={accuracy_rewards.mean().item():.3f} "
                   f"reflection_ew_f1={reflection_rewards.mean().item():.3f} "
-                  f"reflection_weight={args.reflection_weight:.3f} reward_std={rewards.std(unbiased=False).item():.3f} "
+                  f"consistency_ew_f1={consistency_rewards.mean().item():.3f} "
+                  f"reflection_weight={args.reflection_weight:.3f} "
+                  f"consistency_weight={args.consistency_weight:.3f} "
+                  f"reward_std={rewards.std(unbiased=False).item():.3f} "
                   f"kl={(kl * mask).sum().item() / mask.sum().clamp_min(1).item():.4f} "
                   f"beta={effective_beta:.4f} clipfrac={(((ratio - clipped_ratio).abs() > 1e-6) * mask).sum().item() / mask.sum().clamp_min(1).item():.4f} "
                   f"lr={scheduler.get_last_lr()[0]:.2e} grad_norm={float(grad_norm):.3f} "

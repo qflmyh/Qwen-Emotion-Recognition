@@ -12,22 +12,22 @@ audio WAV and either the cached eight-frame NPZ or the original MP4 under
 `mer2025ov1000-emotion.csv`/`track2_train_mer2025ov1000.csv`, then uses the
 released CSV under `AffectGPT-RL/dataset/`.
 
-For every prompt, four completions are sampled. The reward is the official
-emotion-wheel level-1 macro F1 averaged over the five wheels. A malformed
-answer receives zero accuracy reward. GRPO prompts request only
-`<answer>label1, label2, ...</answer>`; reasoning text is omitted because the
-active reward scores only the final emotion labels. The released P3 length penalty is
-applied when the predicted label count is larger than the gold count:
+For every prompt, four completions are sampled. The answer reward is the official
+emotion-wheel level-1 macro F1 averaged over the five wheels. A malformed answer
+receives zero accuracy reward. The prompt asks for a `<think>...</think>` span and
+an `<answer>label1, label2, ...</answer>` span. The released P3 length penalty is
+applied to the answer reward when the predicted label count is larger than the gold count:
 
 `EW_F1 * log(number of gold labels) / log(number of predicted labels)`.
 
-The default `format_weight=0` matches `formatbeta=0` in the released config;
-answer-only format correctness is logged but does not change the reward. The group rewards
-are standardized to advantages and optimized with the reference-free surrogate
-`-mean(exp(logp - stop_gradient(logp)) * advantage)` over completion tokens.
-There is no reference model, KL term, PPO old-policy clipping, or separate
-ROUGE/reason reward. This is the same simplified objective used by the
-released `affectgpt_r1_noref_ovlabel4` implementation.
+The reflection pass extracts the complete think span, asks the model to predict
+emotion labels from those clues, and scores that prediction against the gold labels
+with the same wheel F1. The first answer and the reflection are also compared with
+the wheel F1 to produce a consistency score. With the default weights, the total
+reward is `answer_f1 + 0.5 * reflection_f1 + 0.2 * consistency_f1`. Empty answer or
+reflection labels receive zero consistency reward. `format_weight` remains zero and
+does not affect the reward. Group rewards are standardized to advantages and optimized
+with PPO-style clipping plus a KL penalty against the frozen SFT reference adapter.
 
 The 3B project configuration retains the core released settings where they
 remain useful: `num_generations=4`, `max_new_tokens=96` for answer-only

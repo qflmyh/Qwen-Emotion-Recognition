@@ -119,40 +119,51 @@ def wheel_f1(gold_labels: str | list[str], predicted_labels: str | list[str]) ->
 
 def reward_completion(text: str, gold_labels: str | list[str], *,
                       reflection_labels: str | list[str] | None = None,
-                      length_penalty: bool = True, reflection_weight: float = 0.5
-                      ) -> tuple[float, float, float]:
-    """Return ``(total, answer_accuracy, reflection_consistency)``."""
+                      length_penalty: bool = True, reflection_weight: float = 0.5,
+                      consistency_weight: float = 0.2
+                      ) -> tuple[float, float, float, float]:
+    """Return ``(total, answer_accuracy, reflection_accuracy, consistency)``."""
     answer = extract_answer(text)
+    gold = split_labels(gold_labels) if isinstance(gold_labels, str) else list(gold_labels)
+    predicted = []
     if not answer:
         accuracy = 0.0
     else:
         predicted = split_labels(answer)
-        gold = split_labels(gold_labels) if isinstance(gold_labels, str) else list(gold_labels)
         accuracy = wheel_f1(gold, predicted)
         if length_penalty and len(predicted) > len(gold) and len(gold) > 0:
             import math
             accuracy *= math.log(len(gold)) / math.log(len(predicted))
-    gold = split_labels(gold_labels) if isinstance(gold_labels, str) else list(gold_labels)
+
     reflection = 0.0
+    reflected = []
     if reflection_labels:
         reflected = (split_labels(reflection_labels) if isinstance(reflection_labels, str)
                      else list(reflection_labels))
         if reflected:
             reflection = wheel_f1(gold, reflected)
-    total = accuracy + reflection_weight * reflection
-    return float(total), float(accuracy), float(reflection)
+
+    # Compare the first answer and the reflection after emotion-wheel mapping.
+    # Empty outputs receive no consistency reward; otherwise two empty outputs
+    # could both be interpreted as ``neutral`` by the official metric.
+    consistency = wheel_f1(predicted, reflected) if predicted and reflected else 0.0
+    total = (accuracy + reflection_weight * reflection
+             + consistency_weight * consistency)
+    return float(total), float(accuracy), float(reflection), float(consistency)
 
 
 def reward_batch(completions: list[str], gold_labels: str | list[str], *,
                  reflection_labels: list[str] | None = None,
-                 length_penalty: bool = True, reflection_weight: float = 0.5):
+                 length_penalty: bool = True, reflection_weight: float = 0.5,
+                 consistency_weight: float = 0.2):
     if reflection_labels is None:
         reflection_labels = [""] * len(completions)
     if len(reflection_labels) != len(completions):
         raise ValueError("reflection_labels must have one item per completion")
     values = [reward_completion(item, gold_labels, reflection_labels=reflection,
                                 length_penalty=length_penalty,
-                                reflection_weight=reflection_weight)
+                                reflection_weight=reflection_weight,
+                                consistency_weight=consistency_weight)
               for item, reflection in zip(completions, reflection_labels)]
     return values
 

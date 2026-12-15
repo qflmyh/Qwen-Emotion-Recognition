@@ -105,6 +105,8 @@ def main():
     parser.add_argument("--max_new_tokens", type=int, default=256)
     parser.add_argument("--emotion_only", action="store_true",
                         help="ask for emotion labels only, without a reasoning explanation")
+    parser.add_argument("--audio_video_only", action="store_true",
+                        help="omit sample transcripts/subtitles from the model prompt")
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument("--attn_impl", choices=("sdpa", "flash_attention_2", "eager"), default="sdpa")
     args = parser.parse_args()
@@ -176,13 +178,14 @@ def main():
                     if not audio_path.is_file() or video_path is None:
                         raise FileNotFoundError(f"missing modality: audio={audio_path.is_file()} video={video_path}")
                     frames = video_frames(video_path)
-                    subtitle = dataset["subtitles"].get(sample, "")
+                    subtitle = "" if args.audio_video_only else dataset["subtitles"].get(sample, "")
+                    user_text = question if args.audio_video_only else f"Subtitle: {subtitle}\n{question}"
                     conversation = [
                         {"role": "system", "content": [{"type": "text", "text": SYSTEM}]},
                         {"role": "user", "content": [
                             {"type": "audio", "audio": str(audio_path)},
                             {"type": "video", "video": frames, "sample_fps": 2.0},
-                            {"type": "text", "text": f"Subtitle: {subtitle}\n{question}"},
+                            {"type": "text", "text": user_text},
                         ]},
                     ]
                     prompt = processor.apply_chat_template(
@@ -203,17 +206,23 @@ def main():
                     text = tokenizer.decode(generated[0, prompt_length:], skip_special_tokens=True)
                     record = {"dataset": name, "task": dataset["task"], "name": sample,
                               "gold": corpus[sample], "subtitle": subtitle,
+                              "input_modalities": ["audio", "video"],
+                              "sample_text_provided": not args.audio_video_only,
                               "prediction": text, "error": None}
                 except torch.cuda.OutOfMemoryError as exc:
                     if torch.cuda.is_available():
                         torch.cuda.empty_cache()
                     record = {"dataset": name, "task": dataset["task"], "name": sample,
-                              "gold": corpus[sample], "subtitle": dataset["subtitles"].get(sample, ""),
+                              "gold": corpus[sample], "subtitle": "" if args.audio_video_only else dataset["subtitles"].get(sample, ""),
+                              "input_modalities": ["audio", "video"],
+                              "sample_text_provided": not args.audio_video_only,
                               "prediction": "", "error": f"CUDA OOM: {exc}"}
                     print(f"OOM dataset={name} sample={sample}; continuing", flush=True)
                 except Exception as exc:
                     record = {"dataset": name, "task": dataset["task"], "name": sample,
-                              "gold": corpus[sample], "subtitle": dataset["subtitles"].get(sample, ""),
+                              "gold": corpus[sample], "subtitle": "" if args.audio_video_only else dataset["subtitles"].get(sample, ""),
+                              "input_modalities": ["audio", "video"],
+                              "sample_text_provided": not args.audio_video_only,
                               "prediction": "", "error": f"{type(exc).__name__}: {exc}"}
                     print(f"ERROR dataset={name} sample={sample}: {record['error']}", flush=True)
                 handle.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
